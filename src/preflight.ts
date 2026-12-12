@@ -1,0 +1,249 @@
+import type { Address, Hex, PublicClient } from "viem";
+import { denialReason, policyAbi, type DenialReason } from "./abi.js";
+import { decodePayerData } from "./voucher.js";
+
+export interface PaymentContextInput {
+  sender: Address;
+  target: Address;
+  selector: Hex;
+  value: bigint;
+  gasLimit: bigint;
+  gasPrice: bigint;
+  payerData: Hex;
+  nonce: bigint;
+}
+
+export type CheckStatus = "pass" | "fail" | "warn" | "unknown";
+
+export interface PreflightCheck {
+  name: string;
+  status: CheckStatus;
+  detail: string;
+  fix?: string;
+}
+
+export interface PreflightResult {
+  ok: boolean;
+  blocked: boolean;
+  checks: PreflightCheck[];
+  denialReason?: DenialReason;
+  predictedRevert?: string;
+}
+
+export interface PreflightInput {
+  publicClient: PublicClient;
+  policyAddress: Address;
+  context: PaymentContextInput;
+  /** The actual target call the sponsored transaction would execute. */
+  targetCall: { to: Address; data: Hex; value?: bigint };
+  /**
+   * Activation check for the sender. ASSUMPTION: the Atlantic activation
+   * lookup arrives with the Quickstart. Without a checker the guard reports
+   * activation as unknown instead of guessing.
+   */
+  activationChecker?: (sender: Address) => Promise<boolean>;
+  nowSeconds?: number;
+}
+
+function revertText(error: unknown): string {
+  const e = error as { shortMessage?: string; message?: string; cause?: unknown };
+  const cause = e?.cause as { shortMessage?: string; message?: string } | undefined;
+  return cause?.shortMessage ?? e?.shortMessage ?? e?.message ?? String(error);
+}
+
+/**
+ * Preflight guard (FR-20 to FR-23). Simulates the target call and the policy
+ * decision before anything is submitted, so a predicted revert never reaches
+ * chain and never burns sponsor quota. The guard never signs or submits.
+ */
+export async function runPreflight(input: PreflightInput): Promise<PreflightResult> {
+  const { publicClient, policyAddress, context, targetCall } = input;
+  const checks: PreflightCheck[] = [];
+  let denial: DenialReason | undefined;
+  let predictedRevert: string | undefined;
+
+  // 1. Activation status.
+  if (input.activationChecker) {
+    const active = await input.activationChecker(context.sender);
+    checks.push({
+      name: "activation",
+      status: active ? "pass" : "fail",
+      detail: active ? `sender ${context.sender} is activated` : `sender ${context.sender} is not activated`,
+      fix: active ? undefined : "activate the address once on-chain before sending sponsored transactions",
+    });
+  } else {
+    checks.push({
+      name: "activation",
+      status: "unknown",
+      detail: "no activation checker configured; Atlantic activation lookup is not public yet",
+      fix: "wire the Quickstart activation check when it lands, or pass activationChecker",
+    });
+  }
+
+  // 2. Voucher validity window.
+  const now = input.nowSeconds ?? Math.floor(Date.now() / 1000);
+  try {
+    const { voucher } = decodePayerData(context.payerData);
+    const expiry = Number(voucher.expiry);
+    if (expiry <= now) {
+      checks.push({
+        name: "voucher-window",
+        status: "fail",
+        detail: `voucher expired at ${expiry}, now ${now}`,
+        fix: "request a fresh voucher from the issuer",
+      });
+    } else {
+      checks.push({
+        name: "voucher-window",
+        status: "pass",
+        detail: `voucher valid for another ${expiry - now}s`,
+      });
+    }
+    if (voucher.sender.toLowerCase() !== context.sender.toLowerCase()) {
+      checks.push({
+        name: "voucher-sender",
+        status: "fail",
+        detail: `voucher sender ${voucher.sender} does not match context sender ${context.sender}`,
+        fix: "use a voucher issued for this sender",
+      });
+    }
+  } catch {
+    checks.push({
+      name: "voucher-window",
+      status: "fail",
+      detail: "payerData does not decode as a voucher plus signature",
+      fix: "request a properly encoded voucher from the issuer",
+    });
+  }
+
+  // 3. Policy decision preview.
+  try {
+    const [approved, reasonIndex] = await publicClient.readContract({
+      address: policyAddress,
+      abi: policyAbi,
+      functionName: "preview",
+      args: [context],
+    });
+    denial = denialReason(Number(reasonIndex));
+    checks.push({
+      name: "policy-preview",
+      status: approved ? "pass" : "fail",
+      detail: approved ? "policy would approve" : `policy would deny with ${denial}`,
+      fix: approved ? undefined : fixForDenial(denial),
+    });
+  } catch (error) {
+    checks.push({
+      name: "policy-preview",
+      status: "fail",
+      detail: `preview call failed: ${revertText(error)}`,
+      fix: "check the policy address and RPC endpoint",
+    });
+  }
+
+  // 4. Quota remaining.
+  try {
+    const remaining = await publicClient.readContract({
+      address: policyAddress,
+      abi: policyAbi,
+      functionName: "remainingQuota",
+      args: [context.sender],
+    });
+    const enough = remaining >= context.gasLimit;
+    checks.push({
+      name: "quota",
+      status: enough ? "pass" : "fail",
+      detail: `remaining quota ${remaining}, requested gas limit ${context.gasLimit}`,
+      fix: enough ? undefined : "wait for the next epoch or ask the operator to raise the sender quota",
+    });
+  } catch (error) {
+    checks.push({ name: "quota", status: "fail", detail: `quota read failed: ${revertText(error)}` });
+  }
+
+  // 5. Target call simulation. This is the revert burn protection.
+  try {
+    await publicClient.call({
+      account: context.sender,
+      to: targetCall.to,
+      data: targetCall.data,
+      value: targetCall.value ?? 0n,
+    });
+    checks.push({ name: "target-simulation", status: "pass", detail: "target call simulates cleanly" });
+  } catch (error) {
+    predictedRevert = revertText(error);
+    checks.push({
+      name: "target-simulation",
+      status: "fail",
+      detail: `target call would revert: ${predictedRevert}`,
+      fix: "fix the call arguments; submitting anyway would burn sponsor quota on a revert",
+    });
+  }
+
+  // 6. Gas sizing.
+  try {
+    const estimate = await publicClient.estimateGas({
+      account: context.sender,
+      to: targetCall.to,
+      data: targetCall.data,
+      value: targetCall.value ?? 0n,
+    });
+    const sized = context.gasLimit >= estimate;
+    checks.push({
+      name: "gas-sizing",
+      status: sized ? "pass" : "warn",
+      detail: `estimated gas ${estimate}, context gas limit ${context.gasLimit}`,
+      fix: sized ? undefined : "raise the gas limit, within the voucher and policy caps",
+    });
+  } catch {
+    checks.push({
+      name: "gas-sizing",
+      status: "warn",
+      detail: "gas estimation failed, usually because the call would revert",
+    });
+  }
+
+  const blocked = checks.some((c) => c.status === "fail");
+  return { ok: !blocked, blocked, checks, denialReason: denial, predictedRevert };
+}
+
+export function fixForDenial(reason: DenialReason): string {
+  switch (reason) {
+    case "PAUSED":
+      return "sponsorship is paused by the operator; retry after unpause";
+    case "POOL_CEILING":
+      return "the pool ceiling for this epoch is reached; wait or ask the operator to raise it";
+    case "BAD_VOUCHER":
+      return "request a fresh, correctly signed voucher from the issuer";
+    case "EXPIRED":
+      return "request a fresh voucher; vouchers live at most ten minutes";
+    case "SENDER_MISMATCH":
+      return "use a voucher issued for this sender";
+    case "TARGET_NOT_ALLOWED":
+      return "the target is not allowlisted; ask the operator to allowlist it";
+    case "SELECTOR_NOT_ALLOWED":
+      return "the selector is not allowlisted for this target";
+    case "VALUE_OVER_CAP":
+      return "reduce the transaction value to within the cap";
+    case "GAS_OVER_CAP":
+      return "reduce the gas limit to within the voucher and policy caps";
+    case "REPLAY":
+      return "this voucher nonce is consumed; request a new voucher";
+    case "COOLDOWN":
+      return "wait for the cooldown interval to pass";
+    case "QUOTA_EXHAUSTED":
+      return "wait for the next epoch or ask the operator to raise the sender quota";
+    default:
+      return "no fix needed";
+  }
+}
+
+/**
+ * FR-23: bypassing the guard must be explicit. Callers that submit a blocked
+ * transaction pass bypassPreflight: true, so quota-burning submissions are
+ * always deliberate and labelled in code.
+ */
+export function assertPreflight(result: PreflightResult, options: { bypassPreflight?: boolean } = {}): void {
+  if (result.blocked && options.bypassPreflight !== true) {
+    const failed = result.checks.filter((c) => c.status === "fail").map((c) => c.name).join(", ");
+    throw new Error(`preflight blocked submission (${failed}). Pass bypassPreflight: true to submit anyway.`);
+  }
+}

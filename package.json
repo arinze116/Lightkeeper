@@ -8,6 +8,18 @@
     "viem": "2.58.8"
   },
   "devDependencies": {
+    "@types/node": "26.6.12",
+    "tsx": "4.23.15",
     "typescript": "5.9.3"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test:ts": "tsx --test test-ts/*.test.ts",
+    "storm": "tsx scripts/storm.ts",
+    "demo": "tsx scripts/demo-agent.ts",
+    "snapshot": "tsx scripts/snapshot.ts",
+    "reconcile": "tsx scripts/reconcile.ts",
+    "issue-voucher": "tsx scripts/issue-voucher.ts",
+    "preflight": "tsx scripts/preflight.ts"
   }
 }
