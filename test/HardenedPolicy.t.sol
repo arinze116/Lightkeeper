@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.28;
+
+import {HardenedPolicy} from "../contracts/HardenedPolicy.sol";
+import {IHardenedPolicy} from "../contracts/interfaces/IHardenedPolicy.sol";
+import {PaymentContext} from "../contracts/interfaces/IPaymentContext.sol";
+import {DenialCodes} from "../contracts/libraries/DenialCodes.sol";
+import {VoucherLib} from "../contracts/libraries/VoucherLib.sol";
+import {MockReferenceApp} from "../contracts/mocks/MockReferenceApp.sol";
+import {MockSponsorTarget} from "../contracts/mocks/MockSponsorTarget.sol";
+import {PolicyFixture} from "./PolicyFixture.sol";
+
+contract HardenedPolicyTest is PolicyFixture {
+    function testApprovesAndEmitsGasReservation() external {
+        PaymentContext memory context = _context(_voucher());
+        _assertDecision(policy, context, DenialCodes.Reason.NONE);
+        assertFalse(policy.usedNonces(VOUCHER_NONCE));
+        assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA);
+
+        vm.expectEmit(true, true, true, true, address(policy));
+        emit IHardenedPolicy.Approved(
+            ACCOUNT_A,
+            context.target,
+            context.selector,
+            GAS_LIMIT,
+            A_QUOTA,
+            A_QUOTA - GAS_LIMIT,
+            DenialCodes.Reason.NONE
+        );
+        assertTrue(_willPay(context));
+        assertTrue(policy.usedNonces(VOUCHER_NONCE));
+        assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA - GAS_LIMIT);
+        assertEq(policy.remainingQuota(ACCOUNT_B), B_QUOTA);
+        assertEq(policy.remainingPoolQuota(), POOL_QUOTA - GAS_LIMIT);
+    }
+
+    function testDeniesPaused() external {
+        policy.setPaused(true);
+        _assertDenial(_context(_voucher()), DenialCodes.Reason.PAUSED);
+    }
+
+    function testDeniesPoolCeiling() external {
+        policy.setPoolCeiling(GAS_LIMIT - 1, EPOCH_LENGTH);
+        _assertDenial(_context(_voucher()), DenialCodes.Reason.POOL_CEILING);
+    }
+
+    function testDeniesAfterPoolReachesCeiling() external {
+        policy.setPoolCeiling(GAS_LIMIT, EPOCH_LENGTH);
+        VoucherLib.Voucher memory voucher = _voucher();
+        assertTrue(_willPay(_context(voucher)));
+        voucher.nonce++;
+        _assertDenial(_context(voucher), DenialCodes.Reason.POOL_CEILING);
+    }
+
+    function testDeniesMalformedVoucher() external {
+        PaymentContext memory context = _context(_voucher());
+        context.payerData = hex"01";
+        _assertDenial(context, DenialCodes.Reason.BAD_VOUCHER);
+    }
+
+    function testDeniesVoucherWithWrongPolicyId() external {
+        VoucherLib.Voucher memory voucher = _voucher();
+        voucher.policyId = bytes32(uint256(1));
+        _assertDenial(_context(voucher), DenialCodes.Reason.BAD_VOUCHER);
+    }
+
+    function testDeniesVoucherSignedForAnotherPolicyAddress() external {
+        HardenedPolicy other = _configuredPolicy(IHardenedPolicy.Mode.Stateful, PROTOCOL);
+        VoucherLib.Voucher memory voucher = _voucher();
+        PaymentContext memory context = _context(voucher);
+        context.payerData = _encode(voucher, other.domainSeparator());
+        _assertDenial(context, DenialCodes.Reason.BAD_VOUCHER);
+    }
+
+    function testDeniesVoucherOnAnotherChain() external {
+        PaymentContext memory context = _context(_voucher());
+        vm.chainId(688690);
+        _assertDenial(context, DenialCodes.Reason.BAD_VOUCHER);
+    }
+
+    function testDeniesExpired() external {
+        VoucherLib.Voucher memory voucher = _voucher();
+        voucher.expiry = TEST_TIME - 1;
+        _assertDenial(_context(voucher), DenialCodes.Reason.EXPIRED);
+    }
+
+    function testDeniesExpiryBeyondConfiguredWindow() external {
+        VoucherLib.Voucher memory voucher = _voucher();
+        assertEq(policy.maxVoucherLifetime(), 10 minutes);
+        voucher.expiry = TEST_TIME + 10 minutes + 1;
+        _assertDenial(_context(voucher), DenialCodes.Reason.EXPIRED);
+        policy.setMaxVoucherLifetime(15 minutes);
+        assertTrue(_willPay(_context(voucher)));
+    }
+
+    function testAcceptsAtExpiry() external {
+        VoucherLib.Voucher memory voucher = _voucher();
+        voucher.expiry = TEST_TIME;
+        assertTrue(_willPay(_context(voucher)));
+    }
+
+    function testDeniesSenderMismatch() external {
+        PaymentContext memory context = _context(_voucher());
+        context.sender = ACCOUNT_B;
+        _assertDenial(context, DenialCodes.Reason.SENDER_MISMATCH);
+    }
+
+    function testDeniesUnlistedTarget() external {
+        policy.setAllowedTarget(address(referenceApp), false);
+        _assertDenial(_context(_voucher()), DenialCodes.Reason.TARGET_NOT_ALLOWED);
+    }
+
+    function testDeniesMismatchedTargetEvenWhenBothAreAllowed() external {
+        policy.setAllowedTarget(address(alternateTarget), true);
+        policy.setAllowedSelector(address(alternateTarget), MockSponsorTarget.setValue.selector, true);
+        PaymentContext memory context = _context(_voucher());
+        context.target = address(alternateTarget);
+        _assertDenial(context, DenialCodes.Reason.TARGET_NOT_ALLOWED);
+    }
+
+    function testDeniesUnlistedSelectorOnAllowedTarget() external {
+        VoucherLib.Voucher memory voucher = _voucher();
+        voucher.target = address(alternateTarget);
+        voucher.selector = MockSponsorTarget.setAlternateValue.selector;
+        policy.setAllowedTarget(voucher.target, true);
+        policy.setAllowedSelector(voucher.target, MockSponsorTarget.setValue.selector, true);
+        _assertDenial(_context(voucher), DenialCodes.Reason.SELECTOR_NOT_ALLOWED);
+    }
+
+    function testDeniesMismatchedSelectorEvenWhenBothAreAllowed() external {
+        VoucherLib.Voucher memory voucher = _voucher();
+        voucher.target = address(alternateTarget);
+        voucher.selector = MockSponsorTarget.setValue.selector;
+        policy.setAllowedTarget(voucher.target, true);
+        policy.setAllowedSelector(voucher.target, voucher.selector, true);
+        policy.setAllowedSelector(voucher.target, MockSponsorTarget.setAlternateValue.selector, true);
+        PaymentContext memory context = _context(voucher);
+        context.selector = MockSponsorTarget.setAlternateValue.selector;
+        _assertDenial(context, DenialCodes.Reason.SELECTOR_NOT_ALLOWED);
+    }
+
+    function testDeniesValueAbovePolicyCap() external {
+        VoucherLib.Voucher memory voucher = _voucher();
+        voucher.valueCap = 1;
+        PaymentContext memory context = _context(voucher);
+        context.value = 1;
+        _assertDenial(context, DenialCodes.Reason.VALUE_OVER_CAP);
+    }
+
+    function testDeniesValueAboveVoucherCap() external {
+        policy.setCallCaps(1, POLICY_GAS_CAP);
+        PaymentContext memory context = _context(_voucher());
+        context.value = 1;
+        _assertDenial(context, DenialCodes.Reason.VALUE_OVER_CAP);
+    }
+
+    function testDeniesGasAbovePolicyCap() external {
+        VoucherLib.Voucher memory voucher = _voucher();
+        voucher.gasCap = POLICY_GAS_CAP + 1;
+        PaymentContext memory context = _context(voucher);
+        context.gasLimit = voucher.gasCap;
+        _assertDenial(context, DenialCodes.Reason.GAS_OVER_CAP);
+    }
+
+    function testDeniesGasAboveVoucherCap() external {
+        PaymentContext memory context = _context(_voucher());
+        context.gasLimit = VOUCHER_GAS_CAP + 1;
+        _assertDenial(context, DenialCodes.Reason.GAS_OVER_CAP);
+    }
+
+    function testDeniesZeroGasLimit() external {
+        PaymentContext memory context = _context(_voucher());
+        context.gasLimit = 0;
+        _assertDenial(context, DenialCodes.Reason.GAS_OVER_CAP);
+    }
+
+    function testDeniesConsumedNonceAfterEpochRollover() external {
+        vm.warp(2 * EPOCH_LENGTH - 1);
+        PaymentContext memory context = _context(_voucher());
+        assertTrue(_willPay(context));
+        vm.warp(2 * EPOCH_LENGTH);
+        assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA);
+        assertEq(policy.remainingPoolQuota(), POOL_QUOTA);
+        _assertDenial(context, DenialCodes.Reason.REPLAY);
+    }
+
+    function testDeniesCooldownAcrossEpochBoundary() external {
+        vm.warp(2 * EPOCH_LENGTH - 1);
+        policy.setCooldown(1 minutes);
+        VoucherLib.Voucher memory voucher = _voucher();
+        assertTrue(_willPay(_context(voucher)));
+        voucher.nonce++;
+        vm.warp(2 * EPOCH_LENGTH);
+        PaymentContext memory context = _context(voucher);
+        _assertDenial(context, DenialCodes.Reason.COOLDOWN);
+        vm.warp(2 * EPOCH_LENGTH - 1 + 1 minutes);
+        assertTrue(_willPay(context));
+    }
+
+    function testDeniesExhaustedSenderQuotaWhileAnotherSenderCanApprove() external {
+        policy.setSenderQuota(ACCOUNT_A, GAS_LIMIT, EPOCH_LENGTH);
+        VoucherLib.Voucher memory voucher = _voucher();
+        assertTrue(_willPay(_context(voucher)));
+        voucher.nonce++;
+        _assertDenial(_context(voucher), DenialCodes.Reason.QUOTA_EXHAUSTED);
+        voucher.sender = ACCOUNT_B;
+        assertTrue(_willPay(_context(voucher)));
+        assertEq(policy.remainingQuota(ACCOUNT_B), B_QUOTA - GAS_LIMIT);
+    }
+
+    function testDeniesUnconfiguredSenderQuota() external {
+        VoucherLib.Voucher memory voucher = _voucher();
+        voucher.sender = ACCOUNT_C;
+        _assertDenial(_context(voucher), DenialCodes.Reason.QUOTA_EXHAUSTED);
+    }
+
+    function testBudgetReconfigurationCarriesSpend() external {
+        assertTrue(_willPay(_context(_voucher())));
+        policy.setSenderQuota(ACCOUNT_A, GAS_LIMIT - 1, 1 minutes);
+        policy.setPoolCeiling(GAS_LIMIT - 1, 2 minutes);
+        assertEq(policy.remainingQuota(ACCOUNT_A), 0);
+        assertEq(policy.remainingPoolQuota(), 0);
+
+        policy.setSenderQuota(ACCOUNT_A, A_QUOTA, 1 minutes);
+        policy.setPoolCeiling(POOL_QUOTA, 2 minutes);
+        assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA - GAS_LIMIT);
+        assertEq(policy.remainingPoolQuota(), POOL_QUOTA - GAS_LIMIT);
+        vm.warp(TEST_TIME + 1 minutes);
+        assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA);
+        assertEq(policy.remainingPoolQuota(), POOL_QUOTA);
+    }
+
+    function testAppendix18DenialPrecedence() external {
+        assertTrue(_willPay(_context(_voucher())));
+        policy.setCooldown(1 minutes);
+        policy.setSenderQuota(ACCOUNT_A, GAS_LIMIT, EPOCH_LENGTH);
+        policy.setPoolCeiling(GAS_LIMIT, EPOCH_LENGTH);
+        policy.setPaused(true);
+
+        PaymentContext memory context = _context(_voucher());
+        context.value = 1;
+        context.gasLimit = POLICY_GAS_CAP + 1;
+        context.payerData = hex"01";
+        _assertDenial(context, DenialCodes.Reason.PAUSED);
+        policy.setPaused(false);
+        _assertDenial(context, DenialCodes.Reason.POOL_CEILING);
+        policy.setPoolCeiling(POOL_QUOTA, EPOCH_LENGTH);
+        _assertDenial(context, DenialCodes.Reason.BAD_VOUCHER);
+
+        VoucherLib.Voucher memory voucher = _voucher();
+        voucher.expiry = TEST_TIME - 1;
+        voucher.sender = ACCOUNT_B;
+        voucher.target = address(alternateTarget);
+        voucher.selector = MockSponsorTarget.setAlternateValue.selector;
+        context.payerData = _encode(voucher);
+        _assertDenial(context, DenialCodes.Reason.EXPIRED);
+        voucher.expiry = TEST_TIME + 10 minutes;
+        context.payerData = _encode(voucher);
+        _assertDenial(context, DenialCodes.Reason.SENDER_MISMATCH);
+        voucher.sender = ACCOUNT_A;
+        context.payerData = _encode(voucher);
+        _assertDenial(context, DenialCodes.Reason.TARGET_NOT_ALLOWED);
+        voucher.target = address(referenceApp);
+        context.payerData = _encode(voucher);
+        _assertDenial(context, DenialCodes.Reason.SELECTOR_NOT_ALLOWED);
+        voucher.selector = MockReferenceApp.setValue.selector;
+        context.payerData = _encode(voucher);
+        _assertDenial(context, DenialCodes.Reason.VALUE_OVER_CAP);
+        context.value = 0;
+        _assertDenial(context, DenialCodes.Reason.GAS_OVER_CAP);
+        context.gasLimit = GAS_LIMIT;
+        _assertDenial(context, DenialCodes.Reason.REPLAY);
+        voucher.nonce++;
+        context.nonce = voucher.nonce;
+        context.payerData = _encode(voucher);
+        _assertDenial(context, DenialCodes.Reason.COOLDOWN);
+        vm.warp(TEST_TIME + 1 minutes);
+        _assertDenial(context, DenialCodes.Reason.QUOTA_EXHAUSTED);
+    }
+}
