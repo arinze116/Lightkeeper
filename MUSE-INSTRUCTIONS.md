@@ -75,3 +75,7 @@ Scope, all local, no testnet deployment, no submission:
 12. Dated MUSE-STATUS.md entry with exact test counts and local attack verdicts. Commit in small steps. Push to origin main is approved for this phase. No deployment to Atlantic, no registration actions, no submission.
 
 Definition of done: typecheck clean, TS tests green with counts recorded, forge test green, local Storm run produces a complete evidence package with a verdict per attack, demo runs end to end locally, clean git status, pushed, remote SHA verified and recorded in MUSE-STATUS.md.
+
+## Muse note, 2026-12-12 17:32 WAT: builder change
+
+Codex model was taken down (provider 503). Christian directed Muse to continue with code writing and production from now. Muse is now builder and reviewer for Lightkeeper. Phase 2 scope unchanged.
