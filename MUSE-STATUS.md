@@ -53,3 +53,33 @@ The local policy build and tests passed. The real ABI, protocol caller and write
 The workspace's `.git` directory is read-only in the sandbox. Approval review rejected local staging and committing with `approval request failed`. The three commits are prepared in an isolated local Git repository. Installing the commits in the workspace remains blocked until Git can write to its metadata directory.
 
 Phase 0 discovery can follow once the Quickstart and assigned accounts are available and authorized for use.
+
+## 2026-12-12 17:40 WAT, Phase 2 tooling complete (Muse as builder)
+
+Built by Muse after the Codex model was taken down. All local. No Atlantic deployment, no registration action, no submission. A/B/C accounts and Quickstart still not arrived at time of writing.
+
+What was built:
+
+- src/chain.ts Atlantic config (chain 688689, public RPC, explorer), RPC pacer at the published 500 requests per 5 minutes, rate limit retry, local Anvil mode with chain ID mirroring Atlantic.
+- src/voucher.ts plus scripts/issue-voucher.ts EIP-712 issuer with allowlist, cap, expiry, and per-sender issuance quota refusals. Keys only via environment.
+- src/preflight.ts plus scripts/preflight.ts simulation guard: activation, voucher window, policy preview, quota, target simulation, gas sizing. Bypass requires explicit bypassPreflight true.
+- src/snapshot.ts plus scripts/snapshot.ts balances, nonces, quotas, activation reported unknown for Atlantic and local-simulated locally.
+- src/reconcile.ts plus scripts/reconcile.ts and src/evidence.ts fee attribution from receipts and policy events, AMBIGUOUS on conflicting evidence.
+- src/report.ts attack matrix and evidence package writers.
+- scripts/storm.ts plus scripts/attacks/ Storm Suite A1 to A13 against local Anvil with a simulated protocol caller and payer.
+- scripts/demo-agent.ts zero-balance agent demo on local Anvil.
+- test-ts/ TypeScript unit and integration tests.
+
+Verified results, from script output on node1:
+
+- npm run typecheck: clean.
+- npm run test:ts: 16 tests, 16 pass, 0 fail. Includes the voucher digest cross-check: a TypeScript-signed voucher previews as approved against the deployed contract, a tampered context does not.
+- forge test: 48 tests passed, 0 failed, 0 skipped.
+- npm run storm: A1 PASS, A2 PASS, A3 PASS, A4 PASS, A5 PASS, A6 PASS, A7 PASS, A8 PASS, A9 PASS, A10 PASS, A11 PASS, A12 PASS, A13 PASS. Account B control approved after the sequence. Evidence package written to evidence/ and labelled LOCAL: snapshot.json, attack-report.json, attack-matrix.md, control-transaction.json, attribution.md, attribution.json.
+- npm run demo: PASS. Agent held 0 wei throughout, sponsored action approved and executed, target swap denied with TARGET_NOT_ALLOWED, reverting call blocked by preflight with quota unchanged. evidence/demo.json written.
+
+Honest limits: local evidence only. The protocol caller, payer, and activation are simulated. Real PaymentContext fields, willPay semantics, fee settlement, and quota amounts remain unverified until Phase 0 with the Quickstart and assigned accounts. Local hashes carry no explorer links.
+
+Commits: 3411e03 tooling, 85f317a local evidence package, fe8b998 README. Pushed to origin main, remote SHA verified equal to local HEAD at fe8b9983618f619bffaff8b08fc6141447b34992 before this status entry. This entry is committed and pushed after it.
+
+Next step: Phase 0 discovery when A/B/C accounts and Quickstart arrive, then Phase 3 Atlantic deployment and Storm run on assigned accounts, with Christian approval.
