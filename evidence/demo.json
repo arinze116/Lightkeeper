@@ -1,0 +1,30 @@
+{
+  "label": "LOCAL",
+  "generatedAt": "2026-12-12T16:39:09.461Z",
+  "note": "Local Anvil simulation. Agent held zero balance throughout. Protocol caller and payer simulated locally.",
+  "agent": "0xeb28D3dBD66bF80933A59FCF357Db83ca444a6c7",
+  "policyAddress": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+  "steps": [
+    {
+      "step": 1,
+      "approved": true,
+      "willPayHash": "0xed7435f9e819d6f4f1c6e6a34f990b5ea9be757d97f71804a579221db7d63aa4",
+      "executionHash": "0xb364a28ef50641012ccd031c1aa2e66fd6d19e68640ff9f4c2241d2df721e198",
+      "executionStatus": "success"
+    },
+    {
+      "step": 2,
+      "approved": false,
+      "reason": "TARGET_NOT_ALLOWED",
+      "hash": "0xc7b61b7f92aeec1e44f87dfbdd683b81c48784ff517ea4046013c7b109ae5cb1"
+    },
+    {
+      "step": 3,
+      "blocked": true,
+      "predictedRevert": "Execution reverted with reason: custom error 0x7c946ed7.",
+      "quotaBefore": "100000",
+      "quotaAfter": "100000"
+    }
+  ],
+  "outcome": "PASS"
+}

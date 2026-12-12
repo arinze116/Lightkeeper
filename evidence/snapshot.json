@@ -1,0 +1,53 @@
+{
+  "meta": {
+    "label": "LOCAL",
+    "generatedAt": "2026-12-12T16:38:59.957Z",
+    "chainId": 688689,
+    "rpcUrl": "http://127.0.0.1:8546",
+    "policyAddress": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+    "referenceAppAddress": "0x5fbdb2315678afecb367f032d93f642f64180aa3",
+    "note": "LOCAL evidence from a local Anvil chain whose chain ID mirrors Atlantic. This is not Atlantic Testnet evidence. The protocol caller and payer are simulated by a local account. Real boundary evidence needs the assigned A, B, C accounts."
+  },
+  "snapshot": {
+    "takenAt": "2026-12-12T16:38:59.982Z",
+    "chainId": 688689,
+    "policyAddress": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+    "poolRemainingQuota": "800000",
+    "policyPaused": false,
+    "accounts": [
+      {
+        "label": "A",
+        "address": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+        "balanceWei": "10000000000000000000000",
+        "nonce": 0,
+        "remainingQuota": "400000",
+        "activation": "local-simulated"
+      },
+      {
+        "label": "B",
+        "address": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+        "balanceWei": "10000000000000000000000",
+        "nonce": 0,
+        "remainingQuota": "250000",
+        "activation": "local-simulated"
+      },
+      {
+        "label": "C",
+        "address": "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+        "balanceWei": "10000000000000000000000",
+        "nonce": 0,
+        "remainingQuota": "0",
+        "activation": "local-simulated"
+      },
+      {
+        "label": "protocol (simulated)",
+        "address": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "balanceWei": "10000000000000000000000",
+        "nonce": 0,
+        "remainingQuota": "0",
+        "activation": "local-simulated"
+      }
+    ],
+    "note": "Local simulation. Activation is simulated, not an Atlantic reading."
+  }
+}
