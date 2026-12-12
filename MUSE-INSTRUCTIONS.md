@@ -54,3 +54,24 @@ Out of scope this phase: issuer CLI, preflight guard, Storm Suite runner, reconc
 ## Muse review, 2026-12-12 02:56 WAT: check order conflict resolved
 
 Appendix 18 governs. PRD section 10 step 5 has been corrected to match it: circuit breaker first, quota last. Resume Phase 1 exactly as scoped. This note is your authorisation to proceed past the pause you recorded.
+
+## Muse instruction, 2026-12-12 16:15 WAT: Phase 2 tooling
+
+Phase 1 is complete, verified by Muse (forge test 48 of 48 on the committed tree), and pushed to origin main at 754c1b4 with Christian's approval. Registration is submitted (arinzetech7@gmail.com, addresses from Pharos). A/B/C accounts and Quickstart have not arrived yet. Phase 2 does not wait for them.
+
+Scope, all local, no testnet deployment, no submission:
+
+1. src/chain.ts: Atlantic Testnet client config (chain 688689, RPC https://atlantic.dplabs-internal.com, explorer https://atlantic.pharosscan.xyz) with RPC pacing inside published limits (500 requests per 5 minutes, 64 pending per address), plus a local Anvil mode for integration tests.
+2. src/voucher.ts and scripts/issue-voucher.ts: EIP-712 voucher creation matching VoucherLib exactly, issuer CLI per FR-17 to FR-19, keys only via environment variables. Cross-check the digest against the contract in tests.
+3. src/preflight.ts: guard library per FR-20 to FR-23, simulation, activation and quota checks, distinct fixable-reason reporting, explicit bypass flag.
+4. scripts/snapshot.ts: account balance, activation, and quota snapshots to evidence/snapshot.json per FR-26.
+5. scripts/reconcile.ts: attribution reconciler per FR-31 to FR-33, AMBIGUOUS verdicts where evidence conflicts, never guesses.
+6. src/report.ts: JSON and Markdown attack matrix writers per FR-24 and FR-25.
+7. scripts/storm.ts plus scripts/attacks/: Storm Suite runner with attacks A1 to A12 implemented against a local Anvil deployment of HardenedPolicy and mocks, A13 concurrent race implemented locally if feasible, otherwise stubbed with a clear NOT_RUN_LOCAL verdict and reason. Each attack records expected, observed, verdict, hashes, balances, quota before and after.
+8. scripts/demo-agent.ts: zero-balance agent demo per FR-34 and FR-35 against local Anvil.
+9. Local integration run (PRD T4): full catalogue against local chain, evidence package generated into evidence/ and clearly labelled LOCAL, not testnet evidence.
+10. TypeScript typecheck clean, unit tests for voucher, preflight, reconciler, and report writers. forge test still fully green.
+11. README updated: tooling usage, exact commands, local evidence explained honestly.
+12. Dated MUSE-STATUS.md entry with exact test counts and local attack verdicts. Commit in small steps. Push to origin main is approved for this phase. No deployment to Atlantic, no registration actions, no submission.
+
+Definition of done: typecheck clean, TS tests green with counts recorded, forge test green, local Storm run produces a complete evidence package with a verdict per attack, demo runs end to end locally, clean git status, pushed, remote SHA verified and recorded in MUSE-STATUS.md.
