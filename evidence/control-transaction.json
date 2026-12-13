@@ -1,7 +1,7 @@
 {
   "meta": {
     "label": "LOCAL",
-    "generatedAt": "2026-12-13T17:22:25.308Z",
+    "generatedAt": "2026-12-13T17:23:51.931Z",
     "chainId": 688689,
     "rpcUrl": "http://127.0.0.1:8546",
     "policyAddress": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
@@ -9,7 +9,7 @@
     "note": "LOCAL evidence from a local Anvil chain whose chain ID mirrors Atlantic. This is not Atlantic Testnet evidence. Contexts use the real PaymentContext shape and willPay is submitted from each sender, as the node calls it. Approval and execution are separate local transactions and local fees are paid by the submitting accounts, not a sponsor. Real boundary evidence needs the Atlantic run."
   },
   "control": {
-    "hash": "0x47335ad2e73c313ecdf905db235968a2b79aca3579f895983737d9adc1fd0a92",
+    "hash": "0xd8911c1176217883e02d42e15754e26f1230adfb3029d131424801aac63e42f7",
     "sender": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
     "observed": "B control approved, execution success. Local simulation."
   }

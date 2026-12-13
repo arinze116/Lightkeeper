@@ -1,6 +1,8 @@
 # Lightkeeper
 
-Lightkeeper is a `willPay` policy for Pharos Atlantic sponsored transactions. It checks issuer-signed vouchers, restricts which calls it can sponsor, and limits the gas each sender and the pool can reserve. This release implements the Phase 1 policy and its local Foundry tests.
+Lightkeeper is a `willPay` policy for Pharos Atlantic sponsored transactions. It checks issuer-signed vouchers, restricts which calls it can sponsor, and limits the wei each sender and the pool can reserve. It implements the real Pharos interface from the organiser starter kit `ISponsor.sol`, Atlantic v0.19.0: `willPay(PaymentContext)` with selector `0x1e0cf379`, an eight-field context, and a `Call[]` array. Tagline: Guard the light. Sponsor safely.
+
+Deployment to Atlantic is pending the Track 1 funding decision on Thursday 17 December 2026. Atlantic ChallengeSponsor evidence exists separately and its hashes will be added by the coordinator. Nothing in this repo claims Atlantic deployment yet.
 
 ## Build and test locally
 
@@ -12,40 +14,44 @@ forge build
 forge test
 ```
 
-With the compiler cached, `forge build --offline` and `forge test --offline` also work. The tests create throwaway signing wallets in the local EVM. Build and test require no RPC endpoint, funded account, or JavaScript installation. The npm lockfile pins TypeScript for the planned tooling and viem for EIP-712 data and Pharos transaction tooling.
+With the compiler cached, `forge build --offline` and `forge test --offline` also work. The tests create throwaway signing wallets in the local EVM. Build and test require no RPC endpoint, funded account, or JavaScript installation. The npm lockfile pins TypeScript and viem for the tooling.
 
 ## Threat model
 
-- A voucher is valid for its signed sender, target, and selector, under both the signed and configured value and gas caps. The EIP-712 domain binds it to the policy address and Atlantic chain ID 688689.
-- Inside an ABI-valid context, malformed voucher bytes, expired vouchers, and unauthorized calls return a denial. Solidity validates the outer tuple before the policy runs. [PRD Appendix 18](docs/PRD.md#18-appendix-denial-check-order) fixes the order, with pause and the pool ceiling first and sender quota last.
-- The policy keeps separate gas budgets for each sender and the pool. A stateful approval reserves the transaction gas limit in both budgets. Epochs align to multiples of their configured lengths. Configuration changes carry current spend into the new epoch schedule.
-- Direct calls cannot consume a stateful voucher without the configured protocol caller. All issuers for a policy share its stateful nonce namespace, including after issuer rotation.
+- A voucher is valid for its signed sender, target, and selector, under both the signed and configured value and gas caps. The EIP-712 domain binds it to the policy address and Atlantic chain ID 688689. The voucher travels in `ctx.payerData`, unchanged from the original design.
+- Sponsorship covers exactly one call. Target, selector, and value are derived from `ctx.calls[0]`. Zero calls or a batch deny with `BATCH_NOT_ALLOWED`, so extra calls cannot ride on a voucher signed for one call. Call data shorter than four bytes denies with `SELECTOR_NOT_ALLOWED`.
+- The node calls `willPay` as the recovered sender, so the policy requires `msg.sender == ctx.sender` in both modes. A direct caller naming someone else denies with `CALLER_MISMATCH` before any state can move. It cannot burn a victim quota or consume a victim voucher. `ctx.chainId` must be 688689 or the denial is `WRONG_CHAIN`.
+- Inside an ABI-valid context, malformed voucher bytes and expired vouchers return a denial. `willPay` returns false on denial and never reverts on bad input, because a declined sponsored transaction is included with status 0x0 and the sender pays. Solidity validates the outer tuple before the policy runs. [PRD Appendix 18](docs/PRD.md#18-appendix-denial-check-order) fixes the order, with pause and the pool ceiling first, the new structural checks next, and sender quota last.
+- Quotas and the pool ceiling are denominated in wei. A stateful approval debits the upfront reserve, `gasLimit * maxFeePerGas`, from both budgets, matching the protocol reserve. A hostile fee saturates instead of overflowing into a revert. Epochs align to multiples of their configured lengths. Configuration changes carry current spend into the new epoch schedule.
+- All issuers for a policy share its stateful nonce namespace, including after issuer rotation.
+- Writes persist only on a canonical true return. A false return rolls the `willPay` frame back, so denial events never persist on the protocol path. They exist for direct calls and local testing. Use `preview`, called from the sender address, to read a denial reason off-chain. Approved writes persist even if the target call later reverts, which is why the preflight guard matters.
 - The owner can pause sponsorship and pool withdrawals. Changing owners requires acceptance by the nominee. Upgrade by redeploying and issuing vouchers for the new policy address.
 
 ## Policy modes
 
 | | Mode A, stateful | Mode B, stateless |
 | --- | --- | --- |
-| Caller | The configured protocol caller | Any caller can evaluate the same signed context |
-| Nonce | The policy consumes the voucher nonce globally at approval | The signed nonce must match the sender's transaction nonce in the context |
-| Accounting | Approval debits both budgets and records cooldown | The issuer must enforce aggregate budgets and cooldown when issuing vouchers |
-| Decision | Boolean, with approval or denial events | Boolean, including under `staticcall` |
+| Caller | Must equal `ctx.sender`, as the node calls it | Must equal `ctx.sender`, as the node calls it |
+| Nonce | The policy consumes the voucher nonce globally at approval | The signed voucher nonce must match `ctx.nonce`, the sender transaction nonce |
+| Accounting | Approval debits both wei budgets and records cooldown | The issuer must enforce aggregate budgets and cooldown when issuing vouchers |
+| Decision | Boolean. Approval event persists, denial frame rolls back | Boolean, including under `staticcall`, with no writes or logs |
 
-Use `preview` to read the decision and reason for a prospective protocol call in either mode. Mode and protocol caller are fixed per deployment. The default gas cap, value cap, and budgets are zero until configured. The maximum remaining voucher lifetime defaults to ten minutes.
+Use `preview` to read the decision and reason for a prospective protocol call in either mode. Call it with `from` set to `ctx.sender` to simulate the protocol path. Mode is fixed per deployment. The default gas cap, value cap, and budgets are zero until configured. The maximum remaining voucher lifetime defaults to ten minutes.
 
-## Assumptions and limits
+## Verified interface and limits
 
-- **ASSUMPTION** The Pharos context has the eight fields and the Boolean return modeled in the [PaymentContext adapter](contracts/interfaces/IPaymentContext.sol). The adapter normalizes the call fields and keeps the voucher bytes in calldata. Budgets use gas units. The assumed gas price is available for later fee accounting.
-- **ASSUMPTION** In Mode A, Pharos supplies an identifiable caller and permits approval writes to persist. In Mode B, Pharos authenticates the sender and transaction nonce and enforces nonce consumption. Repeated evaluations of a valid Mode B context can approve. Single-use execution depends on those protocol guarantees.
-- **ASSUMPTION** The reference app accepts a positive integer and reverts on zero. The mock models that rule. Execution, settlement, and quota behavior after an application revert await Phase 0 discovery.
-- **UNVERIFIED** The Atlantic ABI, call semantics, account activation, reference app address, quota amounts, and fee attribution. The local tests exercise the Solidity policy and the assumed adapter.
-- The voucher carries expiry as its sole timestamp. The policy checks the remaining expiry window at evaluation. The issuer is responsible for the original lifetime. The policy evaluates metadata before execution. Target call success and fee settlement depend on the protocol and application.
+- **VERIFIED from the organiser starter kit** The context fields, `Call` struct, Boolean return, and selector `0x1e0cf379` in the [PaymentContext adapter](contracts/interfaces/IPaymentContext.sol), plus the call semantics: node calls as recovered sender, writes persist only on true, approved writes survive a target revert, reserve is `gasLimit * maxFeePerGas` upfront, declined transactions land with status 0x0 at sender cost.
+- **PENDING** Atlantic deployment of this policy waits on the Track 1 funding decision on Thursday 17 December 2026. Atlantic ChallengeSponsor evidence exists separately; its hashes will be added by the coordinator, not invented here.
+- Mode B still depends on the protocol consuming the sender transaction nonce for single-use execution. Repeated evaluations of a valid Mode B context can approve. Mode A is the recommended deployment because quota and nonce consumption are enforced on-chain.
+- The reference app mock accepts a positive integer and reverts on zero. That models the documented revert trigger for local tests.
+- The voucher carries expiry as its sole timestamp. The policy checks the remaining expiry window at evaluation. The issuer is responsible for the original lifetime. A zero `maxFeePerGas` debits zero wei, since the sponsor reserve is zero, and still consumes the voucher in Mode A.
+- `effectivePriorityFeePerGas` is not used by the policy. The reserve cap is `maxFeePerGas`, so the priority fee cannot raise sponsor cost above the debit.
 
-See the [local policy design decision](docs/adr/0001-local-policy.md) and [verification log](MUSE-STATUS.md). Lightkeeper is available under the [MIT licence](LICENSE).
+See the [local policy design decision](docs/adr/0001-local-policy.md), the [real interface decision](docs/adr/0002-real-pharos-interface.md), and the [verification log](MUSE-STATUS.md). Lightkeeper is available under the [MIT licence](LICENSE).
 
 ## Phase 2 tooling
 
-Phase 2 adds the TypeScript tooling around the policy: a voucher issuer, a preflight guard, the Storm Suite attack harness, an attribution reconciler, snapshots, and a zero-balance agent demo. Everything in this phase runs locally. No Atlantic deployment has happened yet, because the assigned A, B, C accounts and the Quickstart have not arrived.
+The TypeScript tooling wraps the policy: a voucher issuer, a preflight guard, the Storm Suite attack harness, an attribution reconciler, snapshots, and a zero-balance agent demo. It runs locally against Anvil. Atlantic deployment is pending the Track 1 funding decision on Thursday 17 December 2026.
 
 Install and check:
 
@@ -58,7 +64,7 @@ npm run test:ts
 forge test
 ```
 
-Run the Storm Suite locally. It starts its own Anvil instance with chain ID 688689, because the policy checks the chain ID and the voucher domain binds it, deploys the policy and mocks, runs attacks A1 to A13, runs the Account B control, and writes the evidence package:
+Run the Storm Suite locally. It starts its own Anvil instance with chain ID 688689, because the policy checks the chain ID and the voucher domain binds it, deploys the policy and mocks, runs attacks A1 to A13 with real-shaped contexts submitted from each sender, runs the Account B control, and writes the evidence package. Local quotas are wei at a 1 gwei max fee:
 
 ```sh
 npm run storm
@@ -82,8 +88,9 @@ ISSUER_PRIVATE_KEY=0x... npm run issue-voucher -- \
 
 # Preflight a sponsored call before submitting. Exit code 2 means blocked.
 RPC_URL=https://atlantic.dplabs-internal.com POLICY_ADDRESS=0x... \
-  npm run preflight -- --sender 0x... --target 0x... --selector 0x55241077 \
-  --data 0x... --payer-data 0x... --gas-limit 50000 --nonce 1001
+  npm run preflight -- --sender 0x... --target 0x... \
+  --data 0x... --payer-data 0x... --gas-limit 50000 --nonce 1001 \
+  --max-fee-per-gas 1000000000
 
 # Snapshot balances, nonces, and quotas for accounts A, B, and C.
 RPC_URL=https://atlantic.dplabs-internal.com POLICY_ADDRESS=0x... \
@@ -96,9 +103,9 @@ RPC_URL=https://atlantic.dplabs-internal.com POLICY_ADDRESS=0x... \
 
 ### What the local evidence proves, and what it does not
 
-The files in `evidence/` are labelled LOCAL. They come from a local Anvil chain whose chain ID mirrors Atlantic. A local account simulates the protocol caller and payer, because the real type 0x53 sponsored transaction path and the assigned accounts are not available yet.
+The files in `evidence/` are labelled LOCAL. They come from a local Anvil chain whose chain ID mirrors Atlantic. Contexts use the real PaymentContext shape and `willPay` is submitted from each sender account, as the node calls it. Approval and execution are still separate local transactions, because there is no local type 0x53 path, and local fees are paid by the submitting accounts rather than a sponsor.
 
-The local run proves the policy logic, voucher encoding, denial ordering, quota accounting, preflight blocking, and attribution maths against the assumed PaymentContext interface. It does not prove Atlantic behaviour: the real eight fields, willPay call semantics, activation, fee settlement, and quota amounts remain unverified until Phase 0 discovery with the Quickstart and assigned accounts. Local transaction hashes have no Atlantic explorer pages, so the evidence carries no explorer links rather than fake ones.
+The local run proves the policy logic, voucher encoding, denial ordering, wei quota accounting, preflight blocking, and attribution maths against the real interface shape. It does not prove Atlantic settlement. Atlantic ChallengeSponsor evidence exists separately and its hashes will be added by the coordinator. Local transaction hashes have no Atlantic explorer pages, so the evidence carries no explorer links rather than fake ones.
 
 ### Tooling layout
 
@@ -107,5 +114,5 @@ The local run proves the policy logic, voucher encoding, denial ordering, quota 
 - `src/preflight.ts` simulation guard. It blocks predicted reverts before submission so quota is not burned. Bypassing it requires an explicit `bypassPreflight: true`.
 - `src/reconcile.ts` fee attribution from receipts, policy events, claimed payer, and balance deltas. Conflicting evidence is marked AMBIGUOUS, never guessed.
 - `src/report.ts` attack matrix and evidence package writers.
-- `src/local.ts` local Anvil deployment and simulated protocol path, shared by Storm and the demo.
+- `src/local.ts` local Anvil deployment and sender-submitted willPay harness, shared by Storm and the demo.
 - `scripts/attacks/` attacks A1 to A13, grouped by identity, binding, abuse, and attribution.

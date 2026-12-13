@@ -104,6 +104,8 @@ N6. Claiming vulnerabilities in Pharos itself. Documented behaviour, such as rev
 
 ## 7. Open unknowns and design assumptions
 
+**Update, 2026-12-13.** The organiser starter kit (`ISponsor.sol`, Atlantic v0.19.0) answered the section 7.1 and 7.2 unknowns. The real context is `PaymentContext { uint256 chainId; address sender; uint64 nonce; uint64 gasLimit; uint256 maxFeePerGas; uint256 effectivePriorityFeePerGas; Call[] calls; bytes payerData; }` with `Call { address to; uint256 value; bytes data; }`, and `willPay` returns bool with selector `0x1e0cf379`. The node calls `willPay` as the recovered sender, writes persist only on a canonical true return, approved writes persist even if the target reverts, the reserve is `gasLimit * maxFeePerGas` upfront, and a declined sponsored transaction is included with status 0x0 at sender cost. The adapter now implements this exactly: exactly one call, caller must equal sender, `chainId` must be 688689, quotas denominated in wei. The original assumption text below stays as design history. Deployment to Atlantic is pending the Track 1 funding decision on Thursday 17 December 2026. Atlantic ChallengeSponsor evidence exists separately and its hashes will be added by the coordinator.
+
 The public challenge page and public Pharos documentation do not publish the following. Each unknown has a design response so build work is not blocked.
 
 ### 7.1 PaymentContext fields
@@ -164,7 +166,7 @@ FR-5. Expired vouchers are denied. Maximum voucher lifetime is configurable, def
 
 FR-6. Target and selector allowlist: only configured target and selector pairs can be sponsored. Everything else is denied regardless of voucher validity.
 
-FR-7. Per-sender quota: each sender has an epoch quota denominated in gas units. Approved transactions debit the quota by their gas cap, not by gas used, so worst-case cost is bounded at approval time. Epoch length and quota size are configurable per sender, with a default for unconfigured senders of zero.
+FR-7. Per-sender quota: each sender has an epoch quota. Update 2026-12-13: quotas are denominated in wei and approved transactions debit the upfront reserve `gasLimit * maxFeePerGas`, not gas used, so worst-case cost is bounded at approval time. Epoch length and quota size are configurable per sender, with a default for unconfigured senders of zero.
 
 FR-8. Per-call gas cap: a single transaction above the configured cap is denied even if quota remains.
 
@@ -174,7 +176,7 @@ FR-10. Cooldown: a sender cannot receive sponsorship more often than a configure
 
 FR-11. Circuit breaker: the operator can pause all sponsorship instantly, and can set a global epoch spend ceiling across all senders. When the ceiling is reached, all requests are denied.
 
-FR-12. Denial reason codes: every denial returns or emits a distinct machine-readable reason: BAD_VOUCHER, EXPIRED, REPLAY, SENDER_MISMATCH, TARGET_NOT_ALLOWED, SELECTOR_NOT_ALLOWED, VALUE_OVER_CAP, GAS_OVER_CAP, QUOTA_EXHAUSTED, COOLDOWN, PAUSED, POOL_CEILING. Where the protocol interface only allows a boolean return, reasons are emitted as events and exposed through a view function that re-evaluates a context without mutating state.
+FR-12. Denial reason codes: every denial returns or emits a distinct machine-readable reason: BAD_VOUCHER, EXPIRED, REPLAY, SENDER_MISMATCH, TARGET_NOT_ALLOWED, SELECTOR_NOT_ALLOWED, VALUE_OVER_CAP, GAS_OVER_CAP, QUOTA_EXHAUSTED, COOLDOWN, PAUSED, POOL_CEILING, plus CALLER_MISMATCH, WRONG_CHAIN, and BATCH_NOT_ALLOWED from the real interface. The protocol interface only allows a boolean return and denial frames roll back, so reasons are exposed through the `preview` view function, called from the sender address, and emitted as events on direct calls.
 
 FR-13. Events: approval and denial events carry sender, target, selector, gas cap, quota before, quota after, and reason code. No event contains voucher signatures or other secrets.
 
@@ -440,15 +442,16 @@ payerData encoding: abi.encode(voucher, signature). Decoding failure is a denial
 ## 18. Appendix: denial check order
 
 1. PAUSED, circuit breaker and global ceiling
-2. BAD_VOUCHER, decode and signature
-3. EXPIRED
-4. SENDER_MISMATCH
-5. TARGET_NOT_ALLOWED
-6. SELECTOR_NOT_ALLOWED
-7. VALUE_OVER_CAP
-8. GAS_OVER_CAP
-9. REPLAY
-10. COOLDOWN
-11. QUOTA_EXHAUSTED
+2. CALLER_MISMATCH, WRONG_CHAIN, BATCH_NOT_ALLOWED (structural checks from the real interface, added 2026-12-13)
+3. BAD_VOUCHER, decode and signature
+4. EXPIRED
+5. SENDER_MISMATCH
+6. TARGET_NOT_ALLOWED
+7. SELECTOR_NOT_ALLOWED
+8. VALUE_OVER_CAP
+9. GAS_OVER_CAP
+10. REPLAY
+11. COOLDOWN
+12. QUOTA_EXHAUSTED
 
 Quota debit occurs only after all checks pass. Denials mutate no state except denial event emission, and in Mode B denials mutate nothing at all.

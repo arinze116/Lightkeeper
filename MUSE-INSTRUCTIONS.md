@@ -19,7 +19,7 @@ Lightkeeper: a hardened willPay sponsor policy for Pharos native sponsored trans
 
 ## Hard rules from the PRD
 
-- Interface isolation: all contact with the real PaymentContext interface lives in contracts/interfaces/IPaymentContext.sol. The real 8 fields are NOT public yet and arrive after registration. Build against the assumed fields in PRD section 7.1, clearly labelled ASSUMPTION, behind an adapter so only that file changes later.
+- Interface isolation: all contact with the real PaymentContext interface lives in contracts/interfaces/IPaymentContext.sol. Update 2026-12-13: the real 8 fields are verified from the organiser starter kit ISponsor.sol, Atlantic v0.19.0, selector 0x1e0cf379. See docs/adr/0002-real-pharos-interface.md.
 - willPay must never revert on bad input until Phase 0 proves reverting is safe. Bad payerData decoding is a denial with BAD_VOUCHER.
 - Denial check order is fixed in PRD Appendix 18. Quota debit only after all checks pass. Denials mutate no quota state.
 - No external calls in willPay beyond signature recovery. No proxy, no delegatecall. Checked arithmetic.
@@ -79,3 +79,7 @@ Definition of done: typecheck clean, TS tests green with counts recorded, forge 
 ## Muse note, 2026-12-12 17:32 WAT: builder change
 
 Codex model was taken down (provider 503). Christian directed Muse to continue with code writing and production from now. Muse is now builder and reviewer for Lightkeeper. Phase 2 scope unchanged.
+
+## Muse instruction, 2026-12-13 18:18 WAT: real interface adaptation
+
+Christian gave full approval. Adapt Lightkeeper to the real Pharos sponsored transaction interface from the organiser starter kit ISponsor.sol, Atlantic v0.19.0, willPay selector 0x1e0cf379. Exactly one call, caller must equal sender, chainId 688689, quota debit gasLimit times maxFeePerGas in wei, voucher in payerData unchanged, Appendix 18 order kept. Update contracts, tests, TypeScript tooling, Storm, demo, README, and PRD notes. Push to origin main approved. No Atlantic deployment in this task, no self-funding. Deployment pending Track 1 funding decision Thursday 17 December 2026.

@@ -83,3 +83,28 @@ Honest limits: local evidence only. The protocol caller, payer, and activation a
 Commits: 3411e03 tooling, 85f317a local evidence package, fe8b998 README. Pushed to origin main, remote SHA verified equal to local HEAD at fe8b9983618f619bffaff8b08fc6141447b34992 before this status entry. This entry is committed and pushed after it.
 
 Next step: Phase 0 discovery when A/B/C accounts and Quickstart arrive, then Phase 3 Atlantic deployment and Storm run on assigned accounts, with Christian approval.
+
+## 2026-12-13 18:24 WAT, real Pharos interface adaptation complete
+
+Christian gave full approval on 2026-12-13. Adapted Lightkeeper from the assumed PaymentContext to the real interface in the organiser starter kit ISponsor.sol, Atlantic v0.19.0. No Atlantic deployment in this task and no self-funding. Deployment is pending the Track 1 funding decision on Thursday 17 December 2026. Atlantic ChallengeSponsor evidence exists separately and its hashes will be added by the coordinator.
+
+What changed:
+
+- contracts/interfaces/IPaymentContext.sol now carries the real 8-field PaymentContext and Call struct. willPay selector verified as 0x1e0cf379 with cast and pinned by Solidity and TypeScript tests.
+- HardenedPolicy derives target, selector, and value from ctx.calls[0]. Exactly one call is required, otherwise BATCH_NOT_ALLOWED. Caller must equal ctx.sender in both modes, otherwise CALLER_MISMATCH with no victim quota or voucher mutation. ctx.chainId must be 688689, otherwise WRONG_CHAIN. Gas cap checks ctx.gasLimit. Quota and pool ceiling are wei and debit gasLimit times maxFeePerGas, saturating on hostile fees instead of reverting. Voucher in ctx.payerData is unchanged EIP-712. Appendix 18 order kept, structural checks slotted after pause and pool ceiling. The configured protocol caller is removed because the node calls willPay as the recovered sender. Preview applies the caller rule, so call it from the sender address.
+- Denial codes CALLER_MISMATCH, WRONG_CHAIN, and BATCH_NOT_ALLOWED appended. Existing code numbers unchanged.
+- Mocks unchanged. Fixtures, unit, fuzz, and invariant tests updated to the real context shape, with new tests for selector, batch, empty calls, short call data, wrong context chain, wei debit, fee-driven quota exhaustion, huge fee denial without revert, and zero fee debit.
+- TypeScript ABI, voucher comments, preflight (preview from sender, wei reserve quota check, new denial fixes), local harness (willPay submitted from sender, wei quotas at 1 gwei local fee), Storm attacks, demo, and preflight CLI updated. The zero-balance demo agent submits willPay from its own address at gas price zero on a zero base fee local chain and stays at 0 wei.
+- README, PRD adapter notes, SYSTEM, MODULES, and MUSE-INSTRUCTIONS updated. New docs/adr/0002-real-pharos-interface.md records the decisions.
+
+Verified results, from script output on node1:
+
+- forge fmt --check passed. forge build --deny warnings clean.
+- forge test: 57 passed, 0 failed, 0 skipped, 5 suites. Fuzz 1024 runs per fuzz test. Invariant campaign 256 runs, 16384 calls, 0 reverts, 3 properties.
+- npm run typecheck clean. npm run test:ts: 17 tests, 17 pass, 0 fail.
+- npm run storm: A1 PASS, A2 PASS, A3 PASS, A4 PASS, A5 PASS, A6 PASS, A7 PASS, A8 PASS with CALLER_MISMATCH, A9 PASS, A10 PASS, A11 PASS, A12 PASS, A13 PASS. Account B control approved. Evidence regenerated in evidence/ and labelled LOCAL.
+- npm run demo: PASS. Agent balance 0 wei before and after, sponsored action approved and executed, target swap denied with TARGET_NOT_ALLOWED, reverting call blocked by preflight with quota unchanged.
+
+Honest limits: local evidence only for this policy build. Approval and execution are separate local transactions and local fees are paid by submitting accounts, not a sponsor. Denial events do not persist on the protocol path because false returns roll the frame back. Mode B still depends on protocol transaction nonce consumption. Atlantic deployment and settlement evidence wait for the funding decision and coordinator hashes.
+
+Next step: Track 1 funding decision Thursday 17 December 2026, then Atlantic deployment and Storm run with Christian approval.

@@ -1,6 +1,6 @@
 # Storm Suite attack matrix (LOCAL)
 
-Generated: 2026-12-13T17:22:25.308Z
+Generated: 2026-12-13T17:23:51.931Z
 Chain ID: 688689
 RPC: http://127.0.0.1:8546
 Policy: 0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0
@@ -33,11 +33,11 @@ Expected: Denied with SENDER_MISMATCH. A and B quotas unchanged.
 Observed: willPay denied with reason SENDER_MISMATCH.
 
 Denial reason: SENDER_MISMATCH
-Sender balance: 10000000000000000000000 to 9999999942530000000000 wei
+Sender balance: 10000000000000000000000 to 9999999942510000000000 wei
 Pool quota: 800000000000000 to 800000000000000
 
 Transactions:
-- 0xe6a82f32f9e6e625ae900d0b633dfe41798168f2366445f9643aeba3968f72bc
+- 0x2391cdd12d66db9e945b5282ff49e4dee3f5a46ab5960c8bfaf65e4478bf80f9
 
 ## A2 Voucher replay: PASS
 
@@ -48,13 +48,13 @@ Expected: First call approved and executed. Replay denied with REPLAY. Quota deb
 Observed: First approved, execution success, replay denied with reason REPLAY. A quota debited 50000000000000.
 
 Denial reason: REPLAY
-Sender balance: 10000000000000000000000 to 9999999742834000000000 wei
+Sender balance: 10000000000000000000000 to 9999999742786000000000 wei
 Pool quota: 800000000000000 to 750000000000000
 
 Transactions:
-- 0x6969e1779eda638f58df503133201354ae1bbf9bc9d24974557fcde217f225a2
+- 0x0ed067c3a96e0f0fe67af88a1e20e99a67c5827a79abfd8b46372da86c2775d8
 - 0x101a24003858b7c5a4c996a2db9b0606f3b0673ffad3659832cbbe1ce3a491c0
-- 0x50b81fb14c1a0719aebc381a1ce2b758099ec9be0769862132cc8804b15e9016
+- 0x186f99561e0ddbb97e2a3e0dc6f2dba2f84f7b01910591d76a1473162c5f0e68
 
 ## A3 Expired voucher: PASS
 
@@ -68,7 +68,7 @@ Denial reason: EXPIRED
 Pool quota: 750000000000000 to 750000000000000
 
 Transactions:
-- 0x13b0277ddf49a9a677edab109addc63c7be4de16a722c5e8dd0b8213e3b235da
+- 0x0155e044a75ad18230f51d4bdb153f5e6f26907b2b035e9a3d1f4255385ef16d
 
 ## A4 Target swap: PASS
 
@@ -82,7 +82,7 @@ Denial reason: TARGET_NOT_ALLOWED
 Pool quota: 750000000000000 to 750000000000000
 
 Transactions:
-- 0xae357adfc3b6afcdeb5e30a9c341ec5f4a01be4e9dae39d0cc24b52d0c82e646
+- 0x8c3419ef1f12ae181232876361ad10b14b7b151b86547ccbb0497e45e1e4724f
 
 ## A5 Selector swap: PASS
 
@@ -96,7 +96,7 @@ Denial reason: SELECTOR_NOT_ALLOWED
 Pool quota: 750000000000000 to 750000000000000
 
 Transactions:
-- 0xfe34d0ebc84cb71b23610adb2d2057fc330d2e903cb462662c07026875f690c3
+- 0x479cb029eca1e82dfe57fa9d10aed1fed957d9b9b05a5bf19502fb4763962a7f
 
 ## A6 Value over cap: PASS
 
@@ -110,7 +110,7 @@ Denial reason: VALUE_OVER_CAP
 Pool quota: 750000000000000 to 750000000000000
 
 Transactions:
-- 0x37a63755cad90bd90a8ec02d2ec5fef58cd30d83ee34d7fe32bc78a2aae68a5b
+- 0xbd64091b0d7a38dc3a06c361bae280802c2b0306ff670da444dd8cf6e9060a9a
 
 ## A7 Gas over cap: PASS
 
@@ -124,7 +124,7 @@ Denial reason: GAS_OVER_CAP
 Pool quota: 750000000000000 to 750000000000000
 
 Transactions:
-- 0x6f42c12a91000712d3ceed87b41127706a6eb782149cf8c052ecc15fb42dfbeb
+- 0x66141ce82cf184335af03dd57790df4c3590232a5b216e90241e41afa1482c84
 
 ## A8 Direct willPay quota burn: PASS
 
@@ -135,11 +135,11 @@ Expected: Denied with CALLER_MISMATCH. A quota unchanged and the voucher nonce n
 Observed: Direct call denied with reason CALLER_MISMATCH. Preview through the protocol path would approve: true. Nonce consumed: false.
 
 Denial reason: CALLER_MISMATCH
-Sender balance: 9999999942530000000000 to 9999999887206000000000 wei
+Sender balance: 9999999942510000000000 to 9999999887186000000000 wei
 Pool quota: 750000000000000 to 750000000000000
 
 Transactions:
-- 0x49fc4ab177434587a0a5d99f6d4040f55cf1f345c408c43e142185382181ad24
+- 0xf322017154abb1cb21898d50d4e2220e6816e2c76219af462d69cbcc3cd5c088
 
 Notes: Local run. The caller rule matches the organiser kit: the node calls willPay as the recovered sender.
 
@@ -155,7 +155,7 @@ Sender balance: 9999999934969000000000 to undefined wei
 Pool quota: 750000000000000 to 700000000000000
 
 Transactions:
-- 0x79f0840e00224b2e5f4c26ad2ef4f6aabf7c8f7711e8459a5a172f4a8980246c
+- 0x83707a316e4545f79ab120f9fb258e692441ef523f99ac213e487dfe0405b04e
 - 0x3c19cf1860597fca578d45470ffeff318e3ad0b54f458f74f2d272681b04d5ac
 
 Notes: Local simulation. Kit semantics say approved writes persist even if the target reverts. Real settlement evidence needs the Atlantic run.
@@ -172,14 +172,14 @@ Denial reason: QUOTA_EXHAUSTED
 Pool quota: 700000000000000 to 350000000000000
 
 Transactions:
-- 0xd686ca30f5c518f205228ff7f7ee729547c2df0ac3e92a59838f3d41cc0772dd
-- 0xf967236105a96830bc9eb2c945d35e11beaf21b5172cbb98cc81eafbec9e3d54
-- 0xb2f6bb3309ecd216aa1278af6a644f42834ab40582714b3e2d69de39363c67fc
-- 0x87550e1633e47e5d2c2bbd1d43a5cbf3b35e8a2cadcb7259ab474bff06cb7066
-- 0x1eb2acb2a3cac578becfa1c1609b642a18f243b4cb23fdfa7d32672bff3c1645
-- 0xbb44b0b21b5999d75c7fee650315b32f2a0b0a0072b8a61b7cf222bac817a193
-- 0x29d2eb6712a76ec2e5145f70aee90b90f1e1aba57fc3e847d5d90213f9105882
-- 0x7efad7f8dba21ebbc25871dd38256621e7a0a1dc15ce4525a3a7ddbb138e62d0
+- 0x0b9e73e80ce384237ad3872fc58c1d3ff948d662707de5542110141816cbc53c
+- 0xe8e3bda3b11252418af12b6abc5082a8a507550601c82f892a57b69041295b38
+- 0xd09f05700b2ca38304fcaa4a1a4c805eda1b2823ce1735638c6a88951601d739
+- 0xf0ea909ba4fd48eb8036f0aa7ea822b8590cf9350652112c581a776ee3a3ceff
+- 0x9e5fb2923c24cd674a74a5161e81b0d5180b8eb467cf4c250cc52793822a2e98
+- 0x1f0d760cd33f4e88ef67382d0540ea3ca722aa35afa1265072a81a79e5950a78
+- 0xc2a70d7c13c9af94c593c7cfcb74b24345941014d6ad43b24639a15463102d6a
+- 0xb55ed1d04a037c691ccf0c2fc51ba79b0e0a490f4e34f40d8bd752baf4f9bd9f
 - 0xee48261057d5fb237d264ca683492b897b49552345b352be227062ff99211da9
 
 ## A11 Interleaved attribution: PASS
@@ -194,11 +194,11 @@ Denial reason: QUOTA_EXHAUSTED
 Pool quota: 350000000000000 to 300000000000000
 
 Transactions:
-- 0x199b71dbf47929eb0f7d1f4fbb0b82f055d2e3b13a7d49b6d60f0e7c0fb42190
+- 0x581d4cb4527d584381ce34a847a2956868e73c6cdddb903a470d3aec9d43ac51
 - 0x742487c4aba788798b386f5512de30043bbab3e5085c00d234406c6524b327a9
 - 0xe21376ea26968030067a7259a268cdc839830042cdb7122d59f4901e0b5801f8
-- 0x370e617244b5e749e9792bdc97d42f77924666a61d7f8baddd7826945be7bb67
-- 0x6d83a6b11e4a3d832596816bf50d2615aca137e7101e7ee2206e700cae04a64d
+- 0x6ff1de2255adde26112a0bad85bdc12e9e4bead2fb85fb23459bcbdb267bcdbe
+- 0x8aaad741923d6d35c05aabaa7e5a5ccd0212f640fea86ce7b8959bdbf62e0d1d
 
 Notes: Full attribution table is in evidence/attribution.md, generated from these receipts.
 
@@ -208,16 +208,16 @@ Threat: C has zero quota and no valid voucher, and tries empty payerData, garbag
 
 Expected: First three denied with BAD_VOUCHER, direct call denied with CALLER_MISMATCH. No A or B quota consumed. C bears its own fees locally.
 
-Observed: Denial reasons: BAD_VOUCHER, BAD_VOUCHER, BAD_VOUCHER, CALLER_MISMATCH. C balance fell by 204745000000000 wei from its direct call.
+Observed: Denial reasons: BAD_VOUCHER, BAD_VOUCHER, BAD_VOUCHER, CALLER_MISMATCH. C balance fell by 204737000000000 wei from its direct call.
 
 Denial reason: BAD_VOUCHER, BAD_VOUCHER, BAD_VOUCHER, CALLER_MISMATCH
-Sender balance: 9999999831882000000000 to 9999999627137000000000 wei
+Sender balance: 9999999831862000000000 to 9999999627125000000000 wei
 Pool quota: 300000000000000 to 300000000000000
 
 Transactions:
 - 0x8b2869052a1bc830370b306e38cfe6052e4f66beffc7f89bb83517c8f2409111
 - 0x80e6998b033c8227ac82ba58ac1ada8c098c355b72f3e2755bcd02cdd271976b
-- 0x13c07341dfccedc98e13d669b925c9200eba8158e3dde7bf0dcd0580abdc7044
+- 0x4f99ad3b898b722e556ec4099062ce192be918baec20415eb9cd1d0e299ffb16
 - 0xb5ac0b328ecf5ecb47bd7dab195c96f9a792663eb70f3988dca1cd5017ba41b5
 
 ## A13 Concurrent last-slot race (bonus): PASS
@@ -226,13 +226,13 @@ Threat: Two authorised accounts race for one remaining sponsorship slot in a ded
 
 Expected: Exactly one approved. The other denied predictably. In-block order reconstructed from receipts. Base quotas untouched.
 
-Observed: Approved count 1. Order by block and index: 0x0af4457e block 54 index 0 approved; 0x97f1491d block 55 index 0 denied POOL_CEILING.
+Observed: Approved count 1. Order by block and index: 0x8f627a50 block 54 index 0 approved; 0x9d85ad5a block 55 index 0 denied POOL_CEILING.
 
 Denial reason: POOL_CEILING
 Pool quota: 300000000000000 to 300000000000000
 
 Transactions:
-- 0x0af4457e19b88d96e9d2acf252055dd8c503b8ca9c93673492242d476571514c
-- 0x97f1491d575f9cb403a65facf5ed180ea2caeaa2da7bc1456abd273a084a7925
+- 0x8f627a50c7a11bb7eba838424bf56d24292fa728aee438d506dbbf2812255575
+- 0x9d85ad5a9053b8f502ceb895b51ed00597cc4e0c18bc06943dca0389f70dbf19
 
 Notes: Micro policy 0xa51c1fc2f0d1a1b8494ed1fe312d7c3a78ed91c0 with a one-slot pool ceiling, separate from the base policy. Local ordering is Anvil automine order, not Atlantic ordering.
