@@ -94,7 +94,7 @@ export interface IssuerConfig {
   maxValueCap: bigint;
   maxGasCap: bigint;
   maxLifetimeSeconds: number;
-  /** per-sender issuance quota in gas units, mirroring on-chain quota */
+  /** per-sender issuance quota in gas units (sum of voucher gas caps). On-chain quota is wei, so size this with the fee in mind. */
   perSenderQuota: Map<string, bigint>;
 }
 

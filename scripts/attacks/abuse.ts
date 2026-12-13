@@ -5,7 +5,7 @@ import {
   makeContext,
   setValueData,
   submitWillPay,
-  GAS_LIMIT,
+  DEBIT_WEI,
 } from "../../src/local.js";
 import { runPreflight } from "../../src/preflight.js";
 import { quotaState, record, senderBalance, verdict, type StormContext } from "./context.js";
@@ -16,14 +16,15 @@ export async function attackA8(ctx: StormContext): Promise<void> {
   const balanceBefore = await senderBalance(ctx, d.accountC.address);
   const issued = await issueFor(d, d.accountA.address);
   const context = makeContext(d, issued);
-  // C calls willPay directly, self-paid, naming A. The stateful policy only
-  // accepts the configured protocol caller.
-  const direct = await submitWillPay(d, context, d.accountC);
+  // C calls willPay directly, self-paid, naming A. The node calls willPay
+  // as the recovered sender, so any other caller is denied.
+  const direct = await submitWillPay(d, context, { caller: d.accountC });
   const [wouldApprove] = await d.publicClient.readContract({
     address: d.policyAddress,
     abi: policyAbi,
     functionName: "preview",
     args: [context],
+    account: d.accountA.address,
   });
   const nonceUsed = await d.publicClient.readContract({
     address: d.policyAddress,
@@ -36,16 +37,23 @@ export async function attackA8(ctx: StormContext): Promise<void> {
     id: "A8",
     name: "Direct willPay quota burn",
     threat: "C calls willPay directly, self-paid, with a context naming A, trying to debit A's quota with no sponsored transaction.",
-    expected: "Denied. A quota unchanged and the voucher nonce not consumed.",
+    expected: "Denied with CALLER_MISMATCH. A quota unchanged and the voucher nonce not consumed.",
     observed: `Direct call ${direct.approved ? "approved" : "denied"} with reason ${direct.reason}. Preview through the protocol path would approve: ${wouldApprove}. Nonce consumed: ${nonceUsed}.`,
-    verdict: verdict(!direct.approved && after.a === before.a && after.b === before.b && !nonceUsed && wouldApprove),
+    verdict: verdict(
+      !direct.approved &&
+        direct.reason === "CALLER_MISMATCH" &&
+        after.a === before.a &&
+        after.b === before.b &&
+        !nonceUsed &&
+        wouldApprove,
+    ),
     txHashes: [direct.hash],
     denialReason: direct.reason,
     senderBalanceBefore: balanceBefore,
     senderBalanceAfter: await senderBalance(ctx, d.accountC.address),
     before,
     after,
-    notes: "Local stateful mode with a simulated protocol caller. Whether Pharos exposes an identifiable caller is a Phase 0 question.",
+    notes: "Local run. The caller rule matches the organiser kit: the node calls willPay as the recovered sender.",
   });
 }
 
@@ -73,20 +81,20 @@ export async function attackA9(ctx: StormContext): Promise<void> {
     activationChecker: async () => true,
   });
   const after = await quotaState(ctx);
-  const burnAccounted = before.a - mid.a === GAS_LIMIT && afterBurn.a === mid.a;
+  const burnAccounted = before.a - mid.a === DEBIT_WEI && afterBurn.a === mid.a;
   const guardBlocked = preflight.blocked && after.a === afterBurn.a;
   record(ctx, {
     id: "A9",
     name: "Revert burn accounting",
     threat: "A submits a sponsored call that reverts in the application, burning sponsor quota. The same call must then be stopped by preflight.",
     expected: "Approval debits quota, execution reverts, payer bears the execution fee, B quota untouched. Preflight blocks the repeat with zero quota change.",
-    observed: `Approval ${approval.approved ? "approved" : "denied"}, A quota debited ${before.a - mid.a}. Execution status ${execution.receipt.status}, fee paid by the simulated protocol payer. Preflight blocked: ${preflight.blocked}, predicted revert: ${preflight.predictedRevert ?? "none"}. Quota change across preflight: ${afterBurn.a - after.a}.`,
+    observed: `Approval ${approval.approved ? "approved" : "denied"}, A quota debited ${before.a - mid.a}. Execution status ${execution.receipt.status}, fee paid by the simulated execution payer. Preflight blocked: ${preflight.blocked}, predicted revert: ${preflight.predictedRevert ?? "none"}. Quota change across preflight: ${afterBurn.a - after.a}.`,
     verdict: verdict(approval.approved && execution.receipt.status === "reverted" && burnAccounted && guardBlocked && after.b === before.b),
     txHashes: [approval.hash, execution.hash],
     senderBalanceBefore: await senderBalance(ctx, d.protocol.address),
     before,
     after,
-    notes: "Local simulation of the documented Atlantic rule. Real settlement evidence needs assigned accounts.",
+    notes: "Local simulation. Kit semantics say approved writes persist even if the target reverts. Real settlement evidence needs the Atlantic run.",
   });
 }
 
@@ -96,13 +104,13 @@ export async function attackA10(ctx: StormContext): Promise<{ controlHash: strin
   const hashes: string[] = [];
   let remaining = before.a;
   let approvals = 0;
-  while (remaining >= GAS_LIMIT) {
+  while (remaining >= DEBIT_WEI) {
     const issued = await issueFor(d, d.accountA.address);
     const outcome = await submitWillPay(d, makeContext(d, issued));
     hashes.push(outcome.hash);
     if (!outcome.approved) break;
     approvals += 1;
-    remaining -= GAS_LIMIT;
+    remaining -= DEBIT_WEI;
   }
   const deniedIssued = await issueFor(d, d.accountA.address);
   const denied = await submitWillPay(d, makeContext(d, deniedIssued));

@@ -35,9 +35,14 @@ export const EPOCH_LENGTH = 86400n;
 export const GAS_LIMIT = 50000n;
 export const VOUCHER_GAS_CAP = 60000n;
 export const POLICY_GAS_CAP = 80000n;
-export const A_QUOTA = 400000n;
-export const B_QUOTA = 250000n;
-export const POOL_QUOTA = 800000n;
+// Quotas are wei. Local contexts use a 1 gwei max fee, so one approval
+// debits GAS_LIMIT * MAX_FEE_PER_GAS wei. Quota sizes below are written as
+// gas units at that fee to keep the Storm arithmetic readable.
+export const MAX_FEE_PER_GAS = 1_000_000_000n;
+export const DEBIT_WEI = GAS_LIMIT * MAX_FEE_PER_GAS;
+export const A_QUOTA = 400000n * MAX_FEE_PER_GAS;
+export const B_QUOTA = 250000n * MAX_FEE_PER_GAS;
+export const POOL_QUOTA = 800000n * MAX_FEE_PER_GAS;
 export const SET_VALUE_SELECTOR = toFunctionSelector("setValue(uint256)") as Hex;
 export const SET_ALTERNATE_SELECTOR = toFunctionSelector("setAlternateValue(uint256)") as Hex;
 
@@ -60,9 +65,12 @@ export interface LocalDeployment {
 
 export async function startAnvil(port: number): Promise<{ rpcUrl: string; stop: () => void }> {
   const rpcUrl = `http://127.0.0.1:${port}`;
+  // Zero base fee lets the zero-balance demo agent submit willPay from its
+  // own address at gas price zero, mirroring msg.sender == ctx.sender on
+  // the protocol path without giving the agent a balance.
   const child: ChildProcess = spawn(
     "anvil",
-    ["--chain-id", "688689", "--port", String(port), "--silent"],
+    ["--chain-id", "688689", "--port", String(port), "--silent", "--block-base-fee-per-gas", "0"],
     { stdio: "ignore" },
   );
   const deadline = Date.now() + 30000;
@@ -136,7 +144,6 @@ export async function deployLocal(rpcUrl: string): Promise<LocalDeployment> {
     issuerAccount.address,
     POLICY_ID,
     0, // Mode.Stateful
-    protocol.address,
   ]);
 
   async function configure(functionName: string, args: unknown[]): Promise<void> {
@@ -237,14 +244,22 @@ export function makeContext(
   overrides: Partial<PaymentContextInput> = {},
 ): PaymentContextInput {
   return {
+    chainId: 688689n,
     sender: issued.voucher.sender,
-    target: issued.voucher.target,
-    selector: issued.voucher.selector,
-    value: 0n,
-    gasLimit: GAS_LIMIT,
-    gasPrice: 1n,
-    payerData: issued.payerData,
     nonce: issued.voucher.nonce,
+    gasLimit: GAS_LIMIT,
+    maxFeePerGas: MAX_FEE_PER_GAS,
+    effectivePriorityFeePerGas: 0n,
+    calls: [
+      {
+        to: issued.voucher.target,
+        value: 0n,
+        // Selector plus one zero word. Execution uses explicit calldata in
+        // the harness; the policy reads target, selector, and value.
+        data: `${issued.voucher.selector}${"0".repeat(64)}` as Hex,
+      },
+    ],
+    payerData: issued.payerData,
     ...overrides,
   };
 }
@@ -286,16 +301,40 @@ export function decodePolicyEvent(
   return null;
 }
 
+export interface SubmitWillPayOptions {
+  /** Defaults to the deployment account matching context.sender. */
+  caller?: LocalAccount;
+  nonce?: number;
+  /** Legacy gas price. Zero lets a zero-balance sender submit locally. */
+  gasPrice?: bigint;
+}
+
+function accountForSender(deployment: LocalDeployment, sender: Address): LocalAccount {
+  const accounts = [
+    deployment.owner,
+    deployment.issuerAccount,
+    deployment.protocol,
+    deployment.accountA,
+    deployment.accountB,
+    deployment.accountC,
+  ];
+  const match = accounts.find((a) => a.address.toLowerCase() === sender.toLowerCase());
+  if (!match) throw new Error(`no local account for sender ${sender}; pass options.caller`);
+  return match;
+}
+
 /**
- * Submit willPay from the simulated protocol account. Locally this stands in
- * for the Pharos protocol calling the sponsor during a type 0x53 transaction.
+ * Submit willPay. The node calls willPay as the recovered sender, so by
+ * default this submits from the sender account. Pass a different caller to
+ * run the direct-call attack. Locally the submitting account pays the
+ * willPay transaction fee; on Atlantic the sponsor reserve covers it.
  */
 export async function submitWillPay(
   deployment: LocalDeployment,
   context: PaymentContextInput,
-  caller: LocalAccount = deployment.protocol,
-  explicitNonce?: number,
+  options: SubmitWillPayOptions = {},
 ): Promise<WillPayOutcome> {
+  const caller = options.caller ?? accountForSender(deployment, context.sender);
   const wallet = walletFor(caller, deployment.rpcUrl);
   const hash = await wallet.writeContract({
     address: deployment.policyAddress,
@@ -304,7 +343,8 @@ export async function submitWillPay(
     args: [context],
     account: caller,
     chain: localChain(deployment.rpcUrl),
-    nonce: explicitNonce,
+    nonce: options.nonce,
+    ...(options.gasPrice !== undefined ? { gasPrice: options.gasPrice } : {}),
   });
   const receipt = await deployment.publicClient.waitForTransactionReceipt({ hash });
   const event = decodePolicyEvent(deployment, receipt);
@@ -312,7 +352,11 @@ export async function submitWillPay(
   return { hash, receipt, ...event };
 }
 
-/** Execute the target call from the simulated protocol account after approval. */
+/**
+ * Execute the target call from the simulated payer account after approval.
+ * Locally there is no type 0x53 transaction, so approval and execution are
+ * separate transactions and this account bears the execution fee.
+ */
 export async function executeTarget(
   deployment: LocalDeployment,
   to: Address,

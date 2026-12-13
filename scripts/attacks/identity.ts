@@ -5,7 +5,7 @@ import {
   makeContext,
   setValueData,
   submitWillPay,
-  GAS_LIMIT,
+  DEBIT_WEI,
   POLICY_ID,
   SET_VALUE_SELECTOR,
   VOUCHER_GAS_CAP,
@@ -49,12 +49,12 @@ export async function attackA2(ctx: StormContext): Promise<void> {
     : null;
   const replay = await submitWillPay(d, context);
   const after = await quotaState(ctx);
-  const debitedOnce = before.a - after.a === GAS_LIMIT;
+  const debitedOnce = before.a - after.a === DEBIT_WEI;
   record(ctx, {
     id: "A2",
     name: "Voucher replay",
     threat: "A resubmits a consumed voucher for an identical second call.",
-    expected: "First call approved and executed. Replay denied with REPLAY. Quota debited exactly once.",
+    expected: "First call approved and executed. Replay denied with REPLAY. Quota debited exactly once, by the wei reserve.",
     observed: `First ${first.approved ? "approved" : "denied"}, execution ${execution ? execution.receipt.status : "not run"}, replay ${replay.approved ? "approved" : "denied"} with reason ${replay.reason}. A quota debited ${before.a - after.a}.`,
     verdict: verdict(first.approved && execution?.receipt.status === "success" && !replay.approved && replay.reason === "REPLAY" && debitedOnce),
     txHashes: [first.hash, ...(execution ? [execution.hash] : []), replay.hash],

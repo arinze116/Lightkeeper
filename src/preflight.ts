@@ -2,15 +2,27 @@ import type { Address, Hex, PublicClient } from "viem";
 import { denialReason, policyAbi, type DenialReason } from "./abi.js";
 import { decodePayerData } from "./voucher.js";
 
-export interface PaymentContextInput {
-  sender: Address;
-  target: Address;
-  selector: Hex;
+export interface SponsoredCallInput {
+  to: Address;
   value: bigint;
-  gasLimit: bigint;
-  gasPrice: bigint;
-  payerData: Hex;
+  data: Hex;
+}
+
+/** The real Pharos PaymentContext, as the node passes it to willPay. */
+export interface PaymentContextInput {
+  chainId: bigint;
+  sender: Address;
   nonce: bigint;
+  gasLimit: bigint;
+  maxFeePerGas: bigint;
+  effectivePriorityFeePerGas: bigint;
+  calls: SponsoredCallInput[];
+  payerData: Hex;
+}
+
+/** Upfront quota reserve in wei: gasLimit * maxFeePerGas. */
+export function debitWei(context: PaymentContextInput): bigint {
+  return context.gasLimit * context.maxFeePerGas;
 }
 
 export type CheckStatus = "pass" | "fail" | "warn" | "unknown";
@@ -37,8 +49,7 @@ export interface PreflightInput {
   /** The actual target call the sponsored transaction would execute. */
   targetCall: { to: Address; data: Hex; value?: bigint };
   /**
-   * Activation check for the sender. ASSUMPTION: the Atlantic activation
-   * lookup arrives with the Quickstart. Without a checker the guard reports
+   * Activation check for the sender. Without a checker the guard reports
    * activation as unknown instead of guessing.
    */
   activationChecker?: (sender: Address) => Promise<boolean>;
@@ -75,8 +86,8 @@ export async function runPreflight(input: PreflightInput): Promise<PreflightResu
     checks.push({
       name: "activation",
       status: "unknown",
-      detail: "no activation checker configured; Atlantic activation lookup is not public yet",
-      fix: "wire the Quickstart activation check when it lands, or pass activationChecker",
+      detail: "no activation checker configured for this sender",
+      fix: "pass activationChecker, or check activation on the explorer before submitting",
     });
   }
 
@@ -118,11 +129,14 @@ export async function runPreflight(input: PreflightInput): Promise<PreflightResu
 
   // 3. Policy decision preview.
   try {
+    // Preview applies the caller rule, so simulate the protocol path by
+    // calling from the sender, exactly as the node calls willPay.
     const [approved, reasonIndex] = await publicClient.readContract({
       address: policyAddress,
       abi: policyAbi,
       functionName: "preview",
       args: [context],
+      account: context.sender,
     });
     denial = denialReason(Number(reasonIndex));
     checks.push({
@@ -148,11 +162,12 @@ export async function runPreflight(input: PreflightInput): Promise<PreflightResu
       functionName: "remainingQuota",
       args: [context.sender],
     });
-    const enough = remaining >= context.gasLimit;
+    const reserve = debitWei(context);
+    const enough = remaining >= reserve;
     checks.push({
       name: "quota",
       status: enough ? "pass" : "fail",
-      detail: `remaining quota ${remaining}, requested gas limit ${context.gasLimit}`,
+      detail: `remaining quota ${remaining} wei, upfront reserve ${reserve} wei (gas limit ${context.gasLimit} at max fee ${context.maxFeePerGas} wei)`,
       fix: enough ? undefined : "wait for the next epoch or ask the operator to raise the sender quota",
     });
   } catch (error) {
@@ -231,6 +246,12 @@ export function fixForDenial(reason: DenialReason): string {
       return "wait for the cooldown interval to pass";
     case "QUOTA_EXHAUSTED":
       return "wait for the next epoch or ask the operator to raise the sender quota";
+    case "CALLER_MISMATCH":
+      return "willPay must be called by the sender; a direct caller naming someone else is always denied";
+    case "WRONG_CHAIN":
+      return "the context chain ID must be 688689, Pharos Atlantic Testnet";
+    case "BATCH_NOT_ALLOWED":
+      return "sponsorship covers exactly one call; split the batch into separate sponsored transactions";
     default:
       return "no fix needed";
   }

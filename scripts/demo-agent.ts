@@ -13,6 +13,7 @@ import {
   startAnvil,
   submitWillPay,
   EPOCH_LENGTH,
+  MAX_FEE_PER_GAS,
   POLICY_ID,
   SET_VALUE_SELECTOR,
   VOUCHER_GAS_CAP,
@@ -23,10 +24,12 @@ import { signVoucher, encodePayerData, type Voucher } from "../src/voucher.js";
 const PORT = Number(process.env.DEMO_PORT ?? 8547);
 
 // Zero-balance agent demo (FR-34, FR-35) on local Anvil.
-// The agent holds no PHRS. Locally the simulated protocol account submits
-// willPay and executes after approval, standing in for the Pharos protocol
-// and sponsor payer in a type 0x53 transaction. Hashes are local, so there
-// are no Atlantic explorer links to print honestly.
+// The agent holds no PHRS. The node calls willPay as the recovered sender,
+// so locally the agent submits willPay from its own address at gas price
+// zero on a zero base fee chain, keeping its balance at zero. Execution
+// still runs from a simulated payer account because there is no local
+// type 0x53 transaction. Hashes are local, so there are no Atlantic
+// explorer links to print honestly.
 async function main(): Promise<void> {
   const anvil = await startAnvil(PORT);
   const steps: Array<Record<string, unknown>> = [];
@@ -38,7 +41,7 @@ async function main(): Promise<void> {
       address: deployment.policyAddress,
       abi: policyAbi,
       functionName: "setSenderQuota",
-      args: [agent.address, 150000n, EPOCH_LENGTH],
+      args: [agent.address, 150000n * MAX_FEE_PER_GAS, EPOCH_LENGTH],
       account: deployment.owner,
       chain: localChain(anvil.rpcUrl),
     });
@@ -83,7 +86,7 @@ async function main(): Promise<void> {
       activationChecker: async () => true,
     });
     console.log(`Step 1 preflight: ${preflight.ok ? "pass" : "blocked"}`);
-    const approval = await submitWillPay(deployment, context);
+    const approval = await submitWillPay(deployment, context, { caller: agent, gasPrice: 0n });
     const execution = await executeTarget(deployment, deployment.referenceAppAddress, setValueData(42n));
     console.log(
       `Step 1 sponsored action: willPay ${approval.approved ? "approved" : "denied"} ${approval.hash}, execution ${execution.receipt.status} ${execution.hash}`,
@@ -96,8 +99,10 @@ async function main(): Promise<void> {
     const badVoucher: Voucher = { ...voucher, nonce: deployment.nonceCounter.next++, expiry: BigInt(now2 + 300) };
     const badSignature = await signVoucher(deployment.issuerAccount, badVoucher, deployment.policyAddress);
     const badIssued = { voucher: badVoucher, signature: badSignature, payerData: encodePayerData(badVoucher, badSignature), digest: "0x" as const };
-    const badContext = makeContext(deployment, badIssued, { target: deployment.alternateTargetAddress });
-    const denied = await submitWillPay(deployment, badContext);
+    const badContext = makeContext(deployment, badIssued, {
+      calls: [{ ...makeContext(deployment, badIssued).calls[0], to: deployment.alternateTargetAddress }],
+    });
+    const denied = await submitWillPay(deployment, badContext, { caller: agent, gasPrice: 0n });
     console.log(`Step 2 out-of-policy target swap: ${denied.approved ? "approved" : "denied"} with ${denied.reason} ${denied.hash}`);
     console.log(`Agent quota unchanged check: ${await agentQuota()}`);
     steps.push({ step: 2, approved: denied.approved, reason: denied.reason, hash: denied.hash });
@@ -138,7 +143,7 @@ async function main(): Promise<void> {
         {
           label: "LOCAL",
           generatedAt: new Date().toISOString(),
-          note: "Local Anvil simulation. Agent held zero balance throughout. Protocol caller and payer simulated locally.",
+          note: "Local Anvil simulation. Agent held zero balance throughout and submitted willPay as sender at gas price zero. Execution payer simulated locally.",
           agent: agent.address,
           policyAddress: deployment.policyAddress,
           steps,

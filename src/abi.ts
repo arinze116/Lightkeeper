@@ -1,6 +1,6 @@
-// Minimal ABIs matching the Phase 1 contracts exactly.
-// ASSUMPTION: the PaymentContext tuple mirrors contracts/interfaces/IPaymentContext.sol
-// and will change when the Pharos Quickstart publishes the real interface.
+// Minimal ABIs matching the contracts exactly. The PaymentContext tuple is
+// the real Pharos interface from the organiser starter kit ISponsor.sol,
+// Atlantic v0.19.0. willPay selector 0x1e0cf379, pinned by a test.
 
 export const DENIAL_REASONS = [
   "NONE",
@@ -16,6 +16,9 @@ export const DENIAL_REASONS = [
   "REPLAY",
   "COOLDOWN",
   "QUOTA_EXHAUSTED",
+  "CALLER_MISMATCH",
+  "WRONG_CHAIN",
+  "BATCH_NOT_ALLOWED",
 ] as const;
 
 export type DenialReason = (typeof DENIAL_REASONS)[number];
@@ -24,15 +27,21 @@ export function denialReason(index: number): DenialReason {
   return DENIAL_REASONS[index] ?? "BAD_VOUCHER";
 }
 
-const paymentContextComponents = [
-  { name: "sender", type: "address" },
-  { name: "target", type: "address" },
-  { name: "selector", type: "bytes4" },
+const callComponents = [
+  { name: "to", type: "address" },
   { name: "value", type: "uint256" },
-  { name: "gasLimit", type: "uint256" },
-  { name: "gasPrice", type: "uint256" },
+  { name: "data", type: "bytes" },
+] as const;
+
+const paymentContextComponents = [
+  { name: "chainId", type: "uint256" },
+  { name: "sender", type: "address" },
+  { name: "nonce", type: "uint64" },
+  { name: "gasLimit", type: "uint64" },
+  { name: "maxFeePerGas", type: "uint256" },
+  { name: "effectivePriorityFeePerGas", type: "uint256" },
+  { name: "calls", type: "tuple[]", components: callComponents },
   { name: "payerData", type: "bytes" },
-  { name: "nonce", type: "uint256" },
 ] as const;
 
 export const policyAbi = [
@@ -43,7 +52,6 @@ export const policyAbi = [
       { name: "initialIssuer", type: "address" },
       { name: "id", type: "bytes32" },
       { name: "policyMode", type: "uint8" },
-      { name: "caller", type: "address" },
     ],
     stateMutability: "nonpayable",
   },
@@ -179,7 +187,7 @@ export const policyAbi = [
       { name: "sender", type: "address", indexed: true },
       { name: "target", type: "address", indexed: true },
       { name: "selector", type: "bytes4", indexed: true },
-      { name: "gasCap", type: "uint256", indexed: false },
+      { name: "debitWei", type: "uint256", indexed: false },
       { name: "quotaBefore", type: "uint256", indexed: false },
       { name: "quotaAfter", type: "uint256", indexed: false },
       { name: "reason", type: "uint8", indexed: false },
@@ -192,7 +200,7 @@ export const policyAbi = [
       { name: "sender", type: "address", indexed: true },
       { name: "target", type: "address", indexed: true },
       { name: "selector", type: "bytes4", indexed: true },
-      { name: "gasCap", type: "uint256", indexed: false },
+      { name: "debitWei", type: "uint256", indexed: false },
       { name: "quotaBefore", type: "uint256", indexed: false },
       { name: "quotaAfter", type: "uint256", indexed: false },
       { name: "reason", type: "uint8", indexed: false },

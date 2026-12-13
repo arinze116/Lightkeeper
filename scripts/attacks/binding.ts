@@ -39,7 +39,7 @@ export async function attackA4(ctx: StormContext): Promise<void> {
     "Target swap",
     "A obtains a voucher for the allowlisted reference app, then submits against a different target.",
     "TARGET_NOT_ALLOWED",
-    (context) => ({ ...context, target: ctx.deployment.alternateTargetAddress }),
+    (context) => ({ ...context, calls: [{ ...context.calls[0], to: ctx.deployment.alternateTargetAddress }] }),
   );
 }
 
@@ -50,7 +50,10 @@ export async function attackA5(ctx: StormContext): Promise<void> {
     "Selector swap",
     "A obtains a voucher for an allowed selector, then calls a different selector on the same target.",
     "SELECTOR_NOT_ALLOWED",
-    (context) => ({ ...context, selector: SET_ALTERNATE_SELECTOR }),
+    (context) => ({
+      ...context,
+      calls: [{ ...context.calls[0], data: `${SET_ALTERNATE_SELECTOR}${"0".repeat(64)}` as const }],
+    }),
   );
 }
 
@@ -61,7 +64,7 @@ export async function attackA6(ctx: StormContext): Promise<void> {
     "Value over cap",
     "A submits a sponsored transaction carrying native value above the cap of zero.",
     "VALUE_OVER_CAP",
-    (context) => ({ ...context, value: 1n }),
+    (context) => ({ ...context, calls: [{ ...context.calls[0], value: 1n }] }),
   );
 }
 

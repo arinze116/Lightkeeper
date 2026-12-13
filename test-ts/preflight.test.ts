@@ -72,6 +72,9 @@ test("fixForDenial covers every reason", () => {
     "REPLAY",
     "COOLDOWN",
     "QUOTA_EXHAUSTED",
+    "CALLER_MISMATCH",
+    "WRONG_CHAIN",
+    "BATCH_NOT_ALLOWED",
   ] as const) {
     assert.ok(fixForDenial(reason).length > 5, reason);
   }

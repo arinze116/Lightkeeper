@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { toFunctionSelector } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import { policyAbi } from "../src/abi.js";
 import { deployLocal, issueFor, makeContext, startAnvil, ANVIL_MNEMONIC } from "../src/local.js";
@@ -30,6 +31,13 @@ const baseRequest = {
   expiry: 2000000000n,
   policyId: ("0x" + "11".repeat(32)) as `0x${string}`,
 };
+
+test("willPay selector matches the organiser kit", () => {
+  const selector = toFunctionSelector(
+    "willPay((uint256,address,uint64,uint64,uint256,uint256,(address,uint256,bytes)[],bytes))",
+  );
+  assert.equal(selector, "0x1e0cf379");
+});
 
 test("issuer signs and payerData round trips", async () => {
   const issuer = makeIssuer();
@@ -77,6 +85,7 @@ test("TypeScript voucher digest matches the contract, preview approves", async (
       abi: policyAbi,
       functionName: "preview",
       args: [context],
+      account: deployment.accountA.address,
     });
     assert.equal(approved, true);
     assert.equal(Number(reason), 0);
@@ -87,6 +96,7 @@ test("TypeScript voucher digest matches the contract, preview approves", async (
       abi: policyAbi,
       functionName: "preview",
       args: [tampered],
+      account: deployment.accountA.address,
     });
     assert.equal(tamperedApproved, false);
   } finally {

@@ -13,7 +13,7 @@ import {
   startAnvil,
   submitWillPay,
   EPOCH_LENGTH,
-  GAS_LIMIT,
+  DEBIT_WEI,
   type LocalDeployment,
 } from "../src/local.js";
 import { reconcileAll, renderAttributionMarkdown } from "../src/reconcile.js";
@@ -39,7 +39,7 @@ async function main(): Promise<void> {
       rpcUrl: anvil.rpcUrl,
       policyAddress: deployment.policyAddress,
       referenceAppAddress: deployment.referenceAppAddress,
-      note: "LOCAL evidence from a local Anvil chain whose chain ID mirrors Atlantic. This is not Atlantic Testnet evidence. The protocol caller and payer are simulated by a local account. Real boundary evidence needs the assigned A, B, C accounts.",
+      note: "LOCAL evidence from a local Anvil chain whose chain ID mirrors Atlantic. This is not Atlantic Testnet evidence. Contexts use the real PaymentContext shape and willPay is submitted from each sender, as the node calls it. Approval and execution are separate local transactions and local fees are paid by the submitting accounts, not a sponsor. Real boundary evidence needs the Atlantic run.",
     };
 
     const snapshot = await takeSnapshot(
@@ -49,7 +49,7 @@ async function main(): Promise<void> {
         { label: "A", address: deployment.accountA.address },
         { label: "B", address: deployment.accountB.address },
         { label: "C", address: deployment.accountC.address },
-        { label: "protocol (simulated)", address: deployment.protocol.address },
+        { label: "execution payer (simulated)", address: deployment.protocol.address },
       ],
       "local-simulated",
     );
@@ -70,9 +70,9 @@ async function main(): Promise<void> {
     await attackA13(ctx, async (): Promise<LocalDeployment> => {
       const micro = await deployLocal(anvil.rpcUrl);
       for (const [fn, args] of [
-        ["setSenderQuota", [micro.accountA.address, GAS_LIMIT, EPOCH_LENGTH]],
-        ["setSenderQuota", [micro.accountB.address, GAS_LIMIT, EPOCH_LENGTH]],
-        ["setPoolCeiling", [GAS_LIMIT, EPOCH_LENGTH]],
+        ["setSenderQuota", [micro.accountA.address, DEBIT_WEI, EPOCH_LENGTH]],
+        ["setSenderQuota", [micro.accountB.address, DEBIT_WEI, EPOCH_LENGTH]],
+        ["setPoolCeiling", [DEBIT_WEI, EPOCH_LENGTH]],
       ] as const) {
         const hash = await micro.wallets.owner.writeContract({
           address: micro.policyAddress,
@@ -118,7 +118,7 @@ async function main(): Promise<void> {
     await writeFile(
       attributionMd,
       renderAttributionMarkdown(attribution, "Fee attribution (LOCAL)") +
-        "\nLocal simulation: the simulated protocol account pays willPay and execution fees. " +
+        "\nLocal simulation: submitting accounts pay willPay fees and a simulated payer pays execution fees. " +
         "Quota deltas come from policy events. This table is generated from receipts by the reconciler.\n",
       "utf8",
     );

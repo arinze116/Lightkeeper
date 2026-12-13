@@ -5,8 +5,8 @@ import { runPreflight } from "../src/preflight.js";
 // Preflight CLI wrapper (FR-22). Reads only. Exit code 2 when blocked.
 //
 // Environment: RPC_URL, POLICY_ADDRESS
-// Arguments: --sender --target --selector --data --payer-data
-//            --gas-limit --value --nonce
+// Arguments: --sender --target --data --payer-data --gas-limit --nonce
+//            --max-fee-per-gas --priority-fee-per-gas --value --chain-id
 
 function arg(name: string, fallback?: string): string {
   const index = process.argv.indexOf(`--${name}`);
@@ -34,14 +34,14 @@ async function main(): Promise<void> {
     publicClient,
     policyAddress: policy,
     context: {
+      chainId: BigInt(arg("chain-id", "688689")),
       sender,
-      target,
-      selector: arg("selector") as Hex,
-      value: BigInt(arg("value", "0")),
-      gasLimit: BigInt(arg("gas-limit")),
-      gasPrice: BigInt(arg("gas-price", "1")),
-      payerData: arg("payer-data") as Hex,
       nonce: BigInt(arg("nonce")),
+      gasLimit: BigInt(arg("gas-limit")),
+      maxFeePerGas: BigInt(arg("max-fee-per-gas", "1000000000")),
+      effectivePriorityFeePerGas: BigInt(arg("priority-fee-per-gas", "0")),
+      calls: [{ to: target, value: BigInt(arg("value", "0")), data: arg("data") as Hex }],
+      payerData: arg("payer-data") as Hex,
     },
     targetCall: { to: target, data: arg("data") as Hex, value: BigInt(arg("value", "0")) },
   });

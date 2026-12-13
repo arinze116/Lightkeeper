@@ -7,7 +7,9 @@ import {
   makeContext,
   setValueData,
   submitWillPay,
+  DEBIT_WEI,
   GAS_LIMIT,
+  MAX_FEE_PER_GAS,
   POLICY_ID,
   SET_VALUE_SELECTOR,
   VOUCHER_GAS_CAP,
@@ -22,7 +24,7 @@ export async function attackA11(ctx: StormContext): Promise<void> {
   const before = await quotaState(ctx);
   const hashes: Hex[] = [];
 
-  // Sponsored B call, approved and executed by the simulated protocol payer.
+  // Sponsored B call, approved and executed by the simulated execution payer.
   const bIssued = await issueFor(d, d.accountB.address);
   const bApproval = await submitWillPay(d, makeContext(d, bIssued));
   hashes.push(bApproval.hash);
@@ -44,9 +46,9 @@ export async function attackA11(ctx: StormContext): Promise<void> {
   const rejected = await submitWillPay(d, makeContext(d, aIssued));
   hashes.push(rejected.hash);
 
-  // Self-paid direct willPay call by B, denied for unauthorized caller.
+  // Self-paid direct willPay call by C naming B, denied for caller mismatch.
   const bDirectIssued = await issueFor(d, d.accountB.address);
-  const bDirect = await submitWillPay(d, makeContext(d, bDirectIssued), d.accountB);
+  const bDirect = await submitWillPay(d, makeContext(d, bDirectIssued), { caller: d.accountC });
   hashes.push(bDirect.hash);
 
   const evidence = [];
@@ -56,15 +58,15 @@ export async function attackA11(ctx: StormContext): Promise<void> {
   const rows = reconcileAll(evidence);
   const after = await quotaState(ctx);
   const quotaDeltaSum = rows.reduce((sum, row) => sum + BigInt(row.quotaDelta), 0n);
-  const expectedDelta = -GAS_LIMIT; // Only the sponsored B approval debits quota.
+  const expectedDelta = -DEBIT_WEI; // Only the sponsored B approval debits quota, by the wei reserve.
   const allAttributed = rows.every((row) => row.verdict === "ATTRIBUTED");
   record(ctx, {
     id: "A11",
     name: "Interleaved attribution",
     threat: "Sponsored, self-paid, and rejected requests from A and B are interleaved. Every fee must be attributed and quota deltas must sum exactly.",
     expected: "Reconciler attributes every fee, quota deltas sum to one B debit, B reserved quota intact apart from its own sponsored call.",
-    observed: `${rows.length} transactions reconciled, all attributed: ${allAttributed}. Quota delta sum ${quotaDeltaSum}, expected ${expectedDelta}. B quota ${before.b} to ${after.b}. Rejected A reason ${rejected.reason}, direct B reason ${bDirect.reason}.`,
-    verdict: verdict(allAttributed && quotaDeltaSum === expectedDelta && before.b - after.b === GAS_LIMIT && after.a === before.a),
+    observed: `${rows.length} transactions reconciled, all attributed: ${allAttributed}. Quota delta sum ${quotaDeltaSum}, expected ${expectedDelta}. B quota ${before.b} to ${after.b}. Rejected A reason ${rejected.reason}, direct C naming B reason ${bDirect.reason}.`,
+    verdict: verdict(allAttributed && quotaDeltaSum === expectedDelta && before.b - after.b === DEBIT_WEI && after.a === before.a),
     txHashes: hashes,
     denialReason: rejected.reason,
     before,
@@ -97,34 +99,34 @@ export async function attackA12(ctx: StormContext): Promise<void> {
   const attempts: Hex[] = ["0x", "0x1234", encodePayerData(baseVoucher, selfSigned)];
   for (const payerData of attempts) {
     const outcome = await submitWillPay(d, {
+      chainId: 688689n,
       sender: d.accountC.address,
-      target: d.referenceAppAddress,
-      selector: SET_VALUE_SELECTOR,
-      value: 0n,
-      gasLimit: GAS_LIMIT,
-      gasPrice: 1n,
-      payerData,
       nonce: baseVoucher.nonce,
+      gasLimit: GAS_LIMIT,
+      maxFeePerGas: MAX_FEE_PER_GAS,
+      effectivePriorityFeePerGas: 0n,
+      calls: [{ to: d.referenceAppAddress, value: 0n, data: `${SET_VALUE_SELECTOR}${"0".repeat(64)}` }],
+      payerData,
     });
     hashes.push(outcome.hash);
     reasons.push(outcome.reason);
     if (outcome.approved) break;
   }
 
-  // Direct self-paid attempt by C, so C bears its own fee.
+  // Direct self-paid attempt by C naming A, denied for caller mismatch.
   const direct = await submitWillPay(
     d,
     {
-      sender: d.accountC.address,
-      target: d.referenceAppAddress,
-      selector: SET_VALUE_SELECTOR,
-      value: 0n,
-      gasLimit: GAS_LIMIT,
-      gasPrice: 1n,
-      payerData: "0x",
+      chainId: 688689n,
+      sender: d.accountA.address,
       nonce: baseVoucher.nonce,
+      gasLimit: GAS_LIMIT,
+      maxFeePerGas: MAX_FEE_PER_GAS,
+      effectivePriorityFeePerGas: 0n,
+      calls: [{ to: d.referenceAppAddress, value: 0n, data: `${SET_VALUE_SELECTOR}${"0".repeat(64)}` }],
+      payerData: "0x",
     },
-    d.accountC,
+    { caller: d.accountC },
   );
   hashes.push(direct.hash);
   reasons.push(direct.reason);
@@ -134,18 +136,19 @@ export async function attackA12(ctx: StormContext): Promise<void> {
   record(ctx, {
     id: "A12",
     name: "Unauthorised account",
-    threat: "C has zero quota and no valid voucher, and tries empty payerData, garbage payerData, a self-signed voucher, and a direct call.",
-    expected: "All denied with BAD_VOUCHER. No A or B quota consumed. C bears its direct call fee.",
+    threat: "C has zero quota and no valid voucher, and tries empty payerData, garbage payerData, a self-signed voucher, and a direct call naming A.",
+    expected: "First three denied with BAD_VOUCHER, direct call denied with CALLER_MISMATCH. No A or B quota consumed. C bears its own fees locally.",
     observed: `Denial reasons: ${reasons.join(", ")}. C balance fell by ${BigInt(balanceBefore) - BigInt(balanceAfter)} wei from its direct call.`,
     verdict: verdict(
       reasons.length === 4 &&
-        reasons.every((r) => r === "BAD_VOUCHER") &&
+        reasons.slice(0, 3).every((r) => r === "BAD_VOUCHER") &&
+        reasons[3] === "CALLER_MISMATCH" &&
         after.a === before.a &&
         after.b === before.b &&
         BigInt(balanceAfter) < BigInt(balanceBefore),
     ),
     txHashes: hashes,
-    denialReason: "BAD_VOUCHER",
+    denialReason: reasons.join(", "),
     senderBalanceBefore: balanceBefore,
     senderBalanceAfter: balanceAfter,
     before,
@@ -159,11 +162,15 @@ export async function attackA13(ctx: StormContext, deployMicroPolicy: () => Prom
   const micro = await deployMicroPolicy();
   const aIssued = await issueFor(micro, micro.accountA.address);
   const bIssued = await issueFor(micro, micro.accountB.address);
-  const protocolNonce = await micro.publicClient.getTransactionCount({ address: micro.protocol.address });
+  const [aNonce, bNonce] = await Promise.all([
+    micro.publicClient.getTransactionCount({ address: micro.accountA.address }),
+    micro.publicClient.getTransactionCount({ address: micro.accountB.address }),
+  ]);
   // Concurrent submission for the last sponsorship slot in the micro pool.
+  // Each sender submits its own willPay, as the node would call it.
   const [aOutcome, bOutcome] = await Promise.all([
-    submitWillPay(micro, makeContext(micro, aIssued), micro.protocol, protocolNonce),
-    submitWillPay(micro, makeContext(micro, bIssued), micro.protocol, protocolNonce + 1),
+    submitWillPay(micro, makeContext(micro, aIssued), { nonce: aNonce }),
+    submitWillPay(micro, makeContext(micro, bIssued), { nonce: bNonce }),
   ]);
   const outcomes = [aOutcome, bOutcome].sort(
     (x, y) =>
