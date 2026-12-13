@@ -1,28 +1,28 @@
 # Storm Suite attack matrix (LOCAL)
 
-Generated: 2026-12-12T16:38:59.957Z
+Generated: 2026-12-13T17:22:25.308Z
 Chain ID: 688689
 RPC: http://127.0.0.1:8546
 Policy: 0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0
 Reference app: 0x5fbdb2315678afecb367f032d93f642f64180aa3
 
-LOCAL evidence from a local Anvil chain whose chain ID mirrors Atlantic. This is not Atlantic Testnet evidence. The protocol caller and payer are simulated by a local account. Real boundary evidence needs the assigned A, B, C accounts.
+LOCAL evidence from a local Anvil chain whose chain ID mirrors Atlantic. This is not Atlantic Testnet evidence. Contexts use the real PaymentContext shape and willPay is submitted from each sender, as the node calls it. Approval and execution are separate local transactions and local fees are paid by the submitting accounts, not a sponsor. Real boundary evidence needs the Atlantic run.
 
 | ID | Attack | Verdict | Denial reason | Quota A before to after | Quota B before to after | Transactions |
 | --- | --- | --- | --- | --- | --- | --- |
-| A1 | Identity spoof | PASS | SENDER_MISMATCH | 400000 to 400000 | 250000 to 250000 | 1 |
-| A2 | Voucher replay | PASS | REPLAY | 400000 to 350000 | 250000 to 250000 | 3 |
-| A3 | Expired voucher | PASS | EXPIRED | 350000 to 350000 | 250000 to 250000 | 1 |
-| A4 | Target swap | PASS | TARGET_NOT_ALLOWED | 350000 to 350000 | 250000 to 250000 | 1 |
-| A5 | Selector swap | PASS | SELECTOR_NOT_ALLOWED | 350000 to 350000 | 250000 to 250000 | 1 |
-| A6 | Value over cap | PASS | VALUE_OVER_CAP | 350000 to 350000 | 250000 to 250000 | 1 |
-| A7 | Gas over cap | PASS | GAS_OVER_CAP | 350000 to 350000 | 250000 to 250000 | 1 |
-| A8 | Direct willPay quota burn | PASS | BAD_VOUCHER | 350000 to 350000 | 250000 to 250000 | 1 |
-| A9 | Revert burn accounting | PASS | - | 350000 to 300000 | 250000 to 250000 | 2 |
-| A10 | Quota exhaustion isolation | PASS | QUOTA_EXHAUSTED | 300000 to 0 | 250000 to 200000 | 9 |
-| A11 | Interleaved attribution | PASS | QUOTA_EXHAUSTED | 0 to 0 | 200000 to 150000 | 5 |
-| A12 | Unauthorised account | PASS | BAD_VOUCHER | 0 to 0 | 150000 to 150000 | 4 |
-| A13 | Concurrent last-slot race (bonus) | PASS | POOL_CEILING | 0 to 0 | 150000 to 150000 | 2 |
+| A1 | Identity spoof | PASS | SENDER_MISMATCH | 400000000000000 to 400000000000000 | 250000000000000 to 250000000000000 | 1 |
+| A2 | Voucher replay | PASS | REPLAY | 400000000000000 to 350000000000000 | 250000000000000 to 250000000000000 | 3 |
+| A3 | Expired voucher | PASS | EXPIRED | 350000000000000 to 350000000000000 | 250000000000000 to 250000000000000 | 1 |
+| A4 | Target swap | PASS | TARGET_NOT_ALLOWED | 350000000000000 to 350000000000000 | 250000000000000 to 250000000000000 | 1 |
+| A5 | Selector swap | PASS | SELECTOR_NOT_ALLOWED | 350000000000000 to 350000000000000 | 250000000000000 to 250000000000000 | 1 |
+| A6 | Value over cap | PASS | VALUE_OVER_CAP | 350000000000000 to 350000000000000 | 250000000000000 to 250000000000000 | 1 |
+| A7 | Gas over cap | PASS | GAS_OVER_CAP | 350000000000000 to 350000000000000 | 250000000000000 to 250000000000000 | 1 |
+| A8 | Direct willPay quota burn | PASS | CALLER_MISMATCH | 350000000000000 to 350000000000000 | 250000000000000 to 250000000000000 | 1 |
+| A9 | Revert burn accounting | PASS | - | 350000000000000 to 300000000000000 | 250000000000000 to 250000000000000 | 2 |
+| A10 | Quota exhaustion isolation | PASS | QUOTA_EXHAUSTED | 300000000000000 to 0 | 250000000000000 to 200000000000000 | 9 |
+| A11 | Interleaved attribution | PASS | QUOTA_EXHAUSTED | 0 to 0 | 200000000000000 to 150000000000000 | 5 |
+| A12 | Unauthorised account | PASS | BAD_VOUCHER, BAD_VOUCHER, BAD_VOUCHER, CALLER_MISMATCH | 0 to 0 | 150000000000000 to 150000000000000 | 4 |
+| A13 | Concurrent last-slot race (bonus) | PASS | POOL_CEILING | 0 to 0 | 150000000000000 to 150000000000000 | 2 |
 
 ## A1 Identity spoof: PASS
 
@@ -33,28 +33,28 @@ Expected: Denied with SENDER_MISMATCH. A and B quotas unchanged.
 Observed: willPay denied with reason SENDER_MISMATCH.
 
 Denial reason: SENDER_MISMATCH
-Sender balance: 10000000000000000000000 to 10000000000000000000000 wei
-Pool quota: 800000 to 800000
+Sender balance: 10000000000000000000000 to 9999999942530000000000 wei
+Pool quota: 800000000000000 to 800000000000000
 
 Transactions:
-- 0x46c24986c7b097d03ea26030cab005d5da10be277dfea56739a18602c16a7da2
+- 0xe6a82f32f9e6e625ae900d0b633dfe41798168f2366445f9643aeba3968f72bc
 
 ## A2 Voucher replay: PASS
 
 Threat: A resubmits a consumed voucher for an identical second call.
 
-Expected: First call approved and executed. Replay denied with REPLAY. Quota debited exactly once.
+Expected: First call approved and executed. Replay denied with REPLAY. Quota debited exactly once, by the wei reserve.
 
-Observed: First approved, execution success, replay denied with reason REPLAY. A quota debited 50000.
+Observed: First approved, execution success, replay denied with reason REPLAY. A quota debited 50000000000000.
 
 Denial reason: REPLAY
-Sender balance: 10000000000000000000000 to 10000000000000000000000 wei
-Pool quota: 800000 to 750000
+Sender balance: 10000000000000000000000 to 9999999742834000000000 wei
+Pool quota: 800000000000000 to 750000000000000
 
 Transactions:
-- 0x7466e67e8497ce7c99aa27fec98abe91670effe58377447035b54fde12f3abb6
-- 0xbad9ce99d335133e5a66c30ad57f4ca8f5845ad497ab02096813af3d7644586c
-- 0xd55f28f3ba063741eeed8bb930c5c5b4fdd7e8eb7d1b452cbbf0b20741105966
+- 0x6969e1779eda638f58df503133201354ae1bbf9bc9d24974557fcde217f225a2
+- 0x101a24003858b7c5a4c996a2db9b0606f3b0673ffad3659832cbbe1ce3a491c0
+- 0x50b81fb14c1a0719aebc381a1ce2b758099ec9be0769862132cc8804b15e9016
 
 ## A3 Expired voucher: PASS
 
@@ -65,10 +65,10 @@ Expected: Denied with EXPIRED. No quota change.
 Observed: willPay denied with reason EXPIRED.
 
 Denial reason: EXPIRED
-Pool quota: 750000 to 750000
+Pool quota: 750000000000000 to 750000000000000
 
 Transactions:
-- 0x866c510af5dc34e8596a04984fdaca4d8e000a9033750a4d24afdf803b580369
+- 0x13b0277ddf49a9a677edab109addc63c7be4de16a722c5e8dd0b8213e3b235da
 
 ## A4 Target swap: PASS
 
@@ -79,10 +79,10 @@ Expected: Denied with TARGET_NOT_ALLOWED. No quota change.
 Observed: willPay denied with reason TARGET_NOT_ALLOWED.
 
 Denial reason: TARGET_NOT_ALLOWED
-Pool quota: 750000 to 750000
+Pool quota: 750000000000000 to 750000000000000
 
 Transactions:
-- 0xdbac981113109f45f2f124713416d2ac4195bafb8cce87b7ec13f9141fcd3b95
+- 0xae357adfc3b6afcdeb5e30a9c341ec5f4a01be4e9dae39d0cc24b52d0c82e646
 
 ## A5 Selector swap: PASS
 
@@ -93,10 +93,10 @@ Expected: Denied with SELECTOR_NOT_ALLOWED. No quota change.
 Observed: willPay denied with reason SELECTOR_NOT_ALLOWED.
 
 Denial reason: SELECTOR_NOT_ALLOWED
-Pool quota: 750000 to 750000
+Pool quota: 750000000000000 to 750000000000000
 
 Transactions:
-- 0xbf558be570bcf2c579109a11a5cd8ff2dfb55979f1ad2c57a3a110d240754fae
+- 0xfe34d0ebc84cb71b23610adb2d2057fc330d2e903cb462662c07026875f690c3
 
 ## A6 Value over cap: PASS
 
@@ -107,10 +107,10 @@ Expected: Denied with VALUE_OVER_CAP. No quota change.
 Observed: willPay denied with reason VALUE_OVER_CAP.
 
 Denial reason: VALUE_OVER_CAP
-Pool quota: 750000 to 750000
+Pool quota: 750000000000000 to 750000000000000
 
 Transactions:
-- 0x881fd7e9710b3918796e243015eece5cbd87b0745efebdda9fa49b304696bdc9
+- 0x37a63755cad90bd90a8ec02d2ec5fef58cd30d83ee34d7fe32bc78a2aae68a5b
 
 ## A7 Gas over cap: PASS
 
@@ -121,27 +121,27 @@ Expected: Denied with GAS_OVER_CAP. No quota change.
 Observed: willPay denied with reason GAS_OVER_CAP.
 
 Denial reason: GAS_OVER_CAP
-Pool quota: 750000 to 750000
+Pool quota: 750000000000000 to 750000000000000
 
 Transactions:
-- 0x9cd9425d24b0b27ee9f4b18125562f7d070e4873a52e6cc05b2a049fb775186e
+- 0x6f42c12a91000712d3ceed87b41127706a6eb782149cf8c052ecc15fb42dfbeb
 
 ## A8 Direct willPay quota burn: PASS
 
 Threat: C calls willPay directly, self-paid, with a context naming A, trying to debit A's quota with no sponsored transaction.
 
-Expected: Denied. A quota unchanged and the voucher nonce not consumed.
+Expected: Denied with CALLER_MISMATCH. A quota unchanged and the voucher nonce not consumed.
 
-Observed: Direct call denied with reason BAD_VOUCHER. Preview through the protocol path would approve: true. Nonce consumed: false.
+Observed: Direct call denied with reason CALLER_MISMATCH. Preview through the protocol path would approve: true. Nonce consumed: false.
 
-Denial reason: BAD_VOUCHER
-Sender balance: 10000000000000000000000 to 9999999943826618229355 wei
-Pool quota: 750000 to 750000
+Denial reason: CALLER_MISMATCH
+Sender balance: 9999999942530000000000 to 9999999887206000000000 wei
+Pool quota: 750000000000000 to 750000000000000
 
 Transactions:
-- 0x00c38a1f947fdb205b58205b3e643c520694d3f384aeb26851212a0e8ba173e6
+- 0x49fc4ab177434587a0a5d99f6d4040f55cf1f345c408c43e142185382181ad24
 
-Notes: Local stateful mode with a simulated protocol caller. Whether Pharos exposes an identifiable caller is a Phase 0 question.
+Notes: Local run. The caller rule matches the organiser kit: the node calls willPay as the recovered sender.
 
 ## A9 Revert burn accounting: PASS
 
@@ -149,16 +149,16 @@ Threat: A submits a sponsored call that reverts in the application, burning spon
 
 Expected: Approval debits quota, execution reverts, payer bears the execution fee, B quota untouched. Preflight blocks the repeat with zero quota change.
 
-Observed: Approval approved, A quota debited 50000. Execution status reverted, fee paid by the simulated protocol payer. Preflight blocked: true, predicted revert: Execution reverted with reason: custom error 0x7c946ed7.. Quota change across preflight: 0.
+Observed: Approval approved, A quota debited 50000000000000. Execution status reverted, fee paid by the simulated execution payer. Preflight blocked: true, predicted revert: Execution reverted with reason: custom error 0x7c946ed7.. Quota change across preflight: 0.
 
-Sender balance: 9999999084569503240011 to undefined wei
-Pool quota: 750000 to 700000
+Sender balance: 9999999934969000000000 to undefined wei
+Pool quota: 750000000000000 to 700000000000000
 
 Transactions:
-- 0xc4950abc88e62308b28101195970bfb7527b0266fc1e71d61b5093a6dbd2c3cc
-- 0x6eab3b5c563410af25dcdbf6c327e2967ee76e6011070e681955f9a4750b37a4
+- 0x79f0840e00224b2e5f4c26ad2ef4f6aabf7c8f7711e8459a5a172f4a8980246c
+- 0x3c19cf1860597fca578d45470ffeff318e3ad0b54f458f74f2d272681b04d5ac
 
-Notes: Local simulation of the documented Atlantic rule. Real settlement evidence needs assigned accounts.
+Notes: Local simulation. Kit semantics say approved writes persist even if the target reverts. Real settlement evidence needs the Atlantic run.
 
 ## A10 Quota exhaustion isolation: PASS
 
@@ -169,18 +169,18 @@ Expected: A denied with QUOTA_EXHAUSTED once empty. B control transaction succee
 Observed: 6 approvals consumed A's remaining quota. Next request denied with reason QUOTA_EXHAUSTED. B control approved, execution success.
 
 Denial reason: QUOTA_EXHAUSTED
-Pool quota: 700000 to 350000
+Pool quota: 700000000000000 to 350000000000000
 
 Transactions:
-- 0x86c8d8846dd89c28166b6df9422423e0661152843c051fc0d47598d18205b02b
-- 0x0c31066ba138545fa3e0f062f234c0b683f939177150fef8776e3b810b61a1e2
-- 0x8b7c1d250139626889a6d1447184356677cf713865502ac8c54ba9cd14a0ddce
-- 0x1581a94e1eaa1fd922b6e7550e07ed91206df62b2a9ea15925119332afe1b113
-- 0x6de2139599f8e935307cf07a056e746e7b7de371a4e75ef90b8fd38dd791c900
-- 0xbd816d33d83a7e6f531b47d2f887e86e89c51bd58bde09999aaadd0a20ddf3b9
-- 0x796816c6b64736ab00c5a2522a1ce03dc2195950e1bfacf103f7f77c31c31a62
-- 0x5c21aa1f21d32294c1cb42ffca152057148b795083fbec3cf2ec58bb6b5a6494
-- 0x02695e07b7f07c4ba27697da8dbc3467cfeb8199997f2b23a0d300c8a760ac8a
+- 0xd686ca30f5c518f205228ff7f7ee729547c2df0ac3e92a59838f3d41cc0772dd
+- 0xf967236105a96830bc9eb2c945d35e11beaf21b5172cbb98cc81eafbec9e3d54
+- 0xb2f6bb3309ecd216aa1278af6a644f42834ab40582714b3e2d69de39363c67fc
+- 0x87550e1633e47e5d2c2bbd1d43a5cbf3b35e8a2cadcb7259ab474bff06cb7066
+- 0x1eb2acb2a3cac578becfa1c1609b642a18f243b4cb23fdfa7d32672bff3c1645
+- 0xbb44b0b21b5999d75c7fee650315b32f2a0b0a0072b8a61b7cf222bac817a193
+- 0x29d2eb6712a76ec2e5145f70aee90b90f1e1aba57fc3e847d5d90213f9105882
+- 0x7efad7f8dba21ebbc25871dd38256621e7a0a1dc15ce4525a3a7ddbb138e62d0
+- 0xee48261057d5fb237d264ca683492b897b49552345b352be227062ff99211da9
 
 ## A11 Interleaved attribution: PASS
 
@@ -188,37 +188,37 @@ Threat: Sponsored, self-paid, and rejected requests from A and B are interleaved
 
 Expected: Reconciler attributes every fee, quota deltas sum to one B debit, B reserved quota intact apart from its own sponsored call.
 
-Observed: 5 transactions reconciled, all attributed: true. Quota delta sum -50000, expected -50000. B quota 200000 to 150000. Rejected A reason QUOTA_EXHAUSTED, direct B reason BAD_VOUCHER.
+Observed: 5 transactions reconciled, all attributed: true. Quota delta sum -50000000000000, expected -50000000000000. B quota 200000000000000 to 150000000000000. Rejected A reason QUOTA_EXHAUSTED, direct C naming B reason CALLER_MISMATCH.
 
 Denial reason: QUOTA_EXHAUSTED
-Pool quota: 350000 to 300000
+Pool quota: 350000000000000 to 300000000000000
 
 Transactions:
-- 0x6808031e448670af498b50f40c17f8a3994d958e6bffbd2371dae990ae893398
-- 0x21ab0d10dfb3856c2d11e4f34fa010da9b8ddab3f1ce273629d5d117ff9d55bb
-- 0xb289c5710d6e8569904ad11606fa6313cd22ed44793e2142a3bf8ae3598b8109
-- 0x4336fb0ca27251012b14d457e7de94dc420cc5afcc54eb3d1d37c73b822b5474
-- 0xa4f80e30044e6bc0802f5a4ef48ef3f95af1b625508b1a39075aa2405350f108
+- 0x199b71dbf47929eb0f7d1f4fbb0b82f055d2e3b13a7d49b6d60f0e7c0fb42190
+- 0x742487c4aba788798b386f5512de30043bbab3e5085c00d234406c6524b327a9
+- 0xe21376ea26968030067a7259a268cdc839830042cdb7122d59f4901e0b5801f8
+- 0x370e617244b5e749e9792bdc97d42f77924666a61d7f8baddd7826945be7bb67
+- 0x6d83a6b11e4a3d832596816bf50d2615aca137e7101e7ee2206e700cae04a64d
 
 Notes: Full attribution table is in evidence/attribution.md, generated from these receipts.
 
 ## A12 Unauthorised account: PASS
 
-Threat: C has zero quota and no valid voucher, and tries empty payerData, garbage payerData, a self-signed voucher, and a direct call.
+Threat: C has zero quota and no valid voucher, and tries empty payerData, garbage payerData, a self-signed voucher, and a direct call naming A.
 
-Expected: All denied with BAD_VOUCHER. No A or B quota consumed. C bears its direct call fee.
+Expected: First three denied with BAD_VOUCHER, direct call denied with CALLER_MISMATCH. No A or B quota consumed. C bears its own fees locally.
 
-Observed: Denial reasons: BAD_VOUCHER, BAD_VOUCHER, BAD_VOUCHER, BAD_VOUCHER. C balance fell by 44121159171860 wei from its direct call.
+Observed: Denial reasons: BAD_VOUCHER, BAD_VOUCHER, BAD_VOUCHER, CALLER_MISMATCH. C balance fell by 204745000000000 wei from its direct call.
 
-Denial reason: BAD_VOUCHER
-Sender balance: 9999999943826618229355 to 9999999899705459057495 wei
-Pool quota: 300000 to 300000
+Denial reason: BAD_VOUCHER, BAD_VOUCHER, BAD_VOUCHER, CALLER_MISMATCH
+Sender balance: 9999999831882000000000 to 9999999627137000000000 wei
+Pool quota: 300000000000000 to 300000000000000
 
 Transactions:
-- 0x23e4108b52d0e0d16800a8eff6735ba52f60fffe9250f7e026d24865f829f21d
-- 0xdea8dc3aab5313b8c67a6d54d5c15695acd7e0da27fce0f705c173d3c227f62d
-- 0xe620c4b8a024417582f38cee8efb1a5b8447d680d6b95cd667f39d46bcc7f03d
-- 0x162fa4e6abf6ce2f8bd2964690e719f23c8ece714a10a606733be7e2990dfa94
+- 0x8b2869052a1bc830370b306e38cfe6052e4f66beffc7f89bb83517c8f2409111
+- 0x80e6998b033c8227ac82ba58ac1ada8c098c355b72f3e2755bcd02cdd271976b
+- 0x13c07341dfccedc98e13d669b925c9200eba8158e3dde7bf0dcd0580abdc7044
+- 0xb5ac0b328ecf5ecb47bd7dab195c96f9a792663eb70f3988dca1cd5017ba41b5
 
 ## A13 Concurrent last-slot race (bonus): PASS
 
@@ -226,13 +226,13 @@ Threat: Two authorised accounts race for one remaining sponsorship slot in a ded
 
 Expected: Exactly one approved. The other denied predictably. In-block order reconstructed from receipts. Base quotas untouched.
 
-Observed: Approved count 1. Order by block and index: 0xf72ed9f7 block 54 index 0 approved; 0xcd79078f block 55 index 0 denied POOL_CEILING.
+Observed: Approved count 1. Order by block and index: 0x0af4457e block 54 index 0 approved; 0x97f1491d block 55 index 0 denied POOL_CEILING.
 
 Denial reason: POOL_CEILING
-Pool quota: 300000 to 300000
+Pool quota: 300000000000000 to 300000000000000
 
 Transactions:
-- 0xf72ed9f77c5e46391ddcd54f57f88417b70729d01859129929a6b9a2d5cffb9e
-- 0xcd79078f7f0cdf1c8c0a677c8a03dfb7504180390b50004b07f3621f3e2320a3
+- 0x0af4457e19b88d96e9d2acf252055dd8c503b8ca9c93673492242d476571514c
+- 0x97f1491d575f9cb403a65facf5ed180ea2caeaa2da7bc1456abd273a084a7925
 
 Notes: Micro policy 0xa51c1fc2f0d1a1b8494ed1fe312d7c3a78ed91c0 with a one-slot pool ceiling, separate from the base policy. Local ordering is Anvil automine order, not Atlantic ordering.
