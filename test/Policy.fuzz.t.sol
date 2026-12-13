@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {PaymentContext} from "../contracts/interfaces/IPaymentContext.sol";
+import {Call, PaymentContext} from "../contracts/interfaces/IPaymentContext.sol";
 import {DenialCodes} from "../contracts/libraries/DenialCodes.sol";
 import {VoucherLib} from "../contracts/libraries/VoucherLib.sol";
 import {PolicyFixture} from "./PolicyFixture.sol";
@@ -9,6 +9,11 @@ import {PolicyFixture} from "./PolicyFixture.sol";
 contract PolicyFuzzTest is PolicyFixture {
     function testFuzzRandomContextsRequireValidVouchers(PaymentContext memory context) external {
         policy.setPoolCeiling(type(uint256).max, EPOCH_LENGTH);
+        // Keep the structural fields valid so the voucher check is the one
+        // under test. Sender, fees, gas, nonce, and payerData stay random.
+        context.chainId = 688689;
+        context.calls = new Call[](1);
+        context.calls[0] = Call({to: address(0xBEEF), value: 0, data: hex"55241077"});
         _assertDenial(context, DenialCodes.Reason.BAD_VOUCHER);
     }
 
@@ -18,12 +23,12 @@ contract PolicyFuzzTest is PolicyFixture {
         (VoucherLib.Voucher memory voucher, bytes memory signature) =
             abi.decode(context.payerData, (VoucherLib.Voucher, bytes));
         voucher.nonce = newNonce;
-        context.nonce = newNonce;
+        context.nonce = uint64(newNonce);
         context.payerData = abi.encode(voucher, signature);
         _assertDenial(context, DenialCodes.Reason.BAD_VOUCHER);
     }
 
-    function testFuzzQuotaRemainsNonnegative(uint256 quota, uint256 firstGasLimit, uint256 secondGasLimit) external {
+    function testFuzzQuotaRemainsNonnegative(uint256 quota, uint64 firstGasLimit, uint64 secondGasLimit) external {
         policy.setPoolCeiling(type(uint256).max, EPOCH_LENGTH);
         policy.setCallCaps(0, type(uint256).max);
         policy.setSenderQuota(ACCOUNT_A, quota, EPOCH_LENGTH);
@@ -53,9 +58,10 @@ contract PolicyFuzzTest is PolicyFixture {
 
     function _checkReservation(PaymentContext memory context, uint256 quota) private returns (uint256 remaining) {
         uint256 poolBefore = policy.remainingPoolQuota();
-        bool fits = context.gasLimit <= quota && context.gasLimit <= poolBefore;
+        uint256 debit = _debitWei(context);
+        bool fits = debit <= quota && debit <= poolBefore;
         assertEq(_willPay(context), fits);
-        uint256 reserved = fits ? context.gasLimit : 0;
+        uint256 reserved = fits ? debit : 0;
         remaining = quota - reserved;
         assertEq(policy.remainingQuota(ACCOUNT_A), remaining);
         assertEq(policy.remainingPoolQuota(), poolBefore - reserved);

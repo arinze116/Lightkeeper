@@ -3,14 +3,13 @@ pragma solidity 0.8.28;
 
 import {HardenedPolicy} from "../contracts/HardenedPolicy.sol";
 import {IHardenedPolicy} from "../contracts/interfaces/IHardenedPolicy.sol";
-import {PaymentContext} from "../contracts/interfaces/IPaymentContext.sol";
+import {Call, PaymentContext} from "../contracts/interfaces/IPaymentContext.sol";
 import {VoucherLib} from "../contracts/libraries/VoucherLib.sol";
 import {TestBase, Vm} from "./TestSupport.sol";
 
 address constant ACCOUNT_A = address(0xA11CE);
 address constant ACCOUNT_B = address(0xB0B);
 address constant ACCOUNT_C = address(0xCA701);
-address constant PROTOCOL = address(0x8888);
 address constant TARGET = address(0xBEEF);
 bytes4 constant SELECTOR = bytes4(keccak256("setValue(uint256)"));
 bytes32 constant POLICY_ID = keccak256("Lightkeeper invariants");
@@ -27,7 +26,7 @@ contract PolicyInvariantHandler is TestBase {
     uint256 private immutable fixtureSigningKey;
     uint256 private nextNonce;
 
-    uint256 public approvedGas;
+    uint256 public approvedDebitWei;
     uint256 public approvalsWhilePaused;
 
     constructor() {
@@ -35,7 +34,7 @@ contract PolicyInvariantHandler is TestBase {
         vm.warp(TEST_TIME);
         Vm.Wallet memory issuer = vm.createWallet("Lightkeeper invariant test issuer");
         fixtureSigningKey = issuer.privateKey;
-        policy = new HardenedPolicy(address(this), issuer.addr, POLICY_ID, IHardenedPolicy.Mode.Stateful, PROTOCOL);
+        policy = new HardenedPolicy(address(this), issuer.addr, POLICY_ID, IHardenedPolicy.Mode.Stateful);
         policy.setAllowedTarget(TARGET, true);
         policy.setAllowedSelector(TARGET, SELECTOR, true);
         policy.setCallCaps(0, MAX_CALL_GAS);
@@ -46,14 +45,14 @@ contract PolicyInvariantHandler is TestBase {
 
     function submitForA(uint24 gasSeed) external returns (bool approved) {
         uint256 gasLimit = _gasLimit(gasSeed);
-        bool canFit = approvedGas + gasLimit <= A_QUOTA;
+        bool canFit = approvedDebitWei + gasLimit <= A_QUOTA;
         bool wasPaused = policy.paused();
-        approved = _submit(PROTOCOL, _signedContext(ACCOUNT_A, gasLimit));
+        approved = _submit(ACCOUNT_A, _signedContext(ACCOUNT_A, gasLimit));
         if (!wasPaused) assertEq(approved, canFit);
     }
 
     function submitForC(uint24 gasSeed) external {
-        assertFalse(_submit(PROTOCOL, _signedContext(ACCOUNT_C, _gasLimit(gasSeed))));
+        assertFalse(_submit(ACCOUNT_C, _signedContext(ACCOUNT_C, _gasLimit(gasSeed))));
     }
 
     function submitDirect(uint24 gasSeed, bool namesB) external {
@@ -71,7 +70,7 @@ contract PolicyInvariantHandler is TestBase {
         vm.prank(caller);
         approved = policy.willPay(context);
         if (approved) {
-            approvedGas += context.gasLimit;
+            approvedDebitWei += uint256(context.gasLimit) * context.maxFeePerGas;
             if (wasPaused) ++approvalsWhilePaused;
         }
     }
@@ -92,16 +91,16 @@ contract PolicyInvariantHandler is TestBase {
         bytes32 digest = VoucherLib.digest(voucher, policy.domainSeparator());
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(fixtureSigningKey, digest);
 
-        return PaymentContext({
-            sender: sender,
-            target: TARGET,
-            selector: SELECTOR,
-            value: 0,
-            gasLimit: gasLimit,
-            gasPrice: 1,
-            payerData: abi.encode(voucher, abi.encodePacked(r, s, v)),
-            nonce: nonce
-        });
+        PaymentContext memory context;
+        context.chainId = 688689;
+        context.sender = sender;
+        context.nonce = uint64(nonce);
+        context.gasLimit = uint64(gasLimit);
+        context.maxFeePerGas = 1;
+        context.calls = new Call[](1);
+        context.calls[0] = Call({to: TARGET, value: 0, data: abi.encodeWithSelector(SELECTOR, uint256(1))});
+        context.payerData = abi.encode(voucher, abi.encodePacked(r, s, v));
+        return context;
     }
 
     function _gasLimit(uint24 seed) private pure returns (uint256) {
@@ -127,10 +126,10 @@ contract PolicyInvariants is TestBase {
         targets[0] = address(handler);
     }
 
-    function invariant_quotaDebitsMatchApprovedGasLimits() external view {
-        uint256 approvedGas = handler.approvedGas();
-        assertEq(policy.remainingQuota(ACCOUNT_A) + approvedGas, A_QUOTA);
-        assertEq(policy.remainingPoolQuota() + approvedGas, POOL_QUOTA);
+    function invariant_quotaDebitsMatchApprovedReserves() external view {
+        uint256 approvedDebitWei = handler.approvedDebitWei();
+        assertEq(policy.remainingQuota(ACCOUNT_A) + approvedDebitWei, A_QUOTA);
+        assertEq(policy.remainingPoolQuota() + approvedDebitWei, POOL_QUOTA);
         assertEq(policy.remainingQuota(ACCOUNT_C), 0);
     }
 

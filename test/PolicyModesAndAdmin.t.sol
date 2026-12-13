@@ -10,13 +10,21 @@ import {MockReferenceApp} from "../contracts/mocks/MockReferenceApp.sol";
 import {PolicyFixture} from "./PolicyFixture.sol";
 
 contract PolicyModesAndAdminTest is PolicyFixture {
-    function testOnlyProtocolCallerCanConsumeStatefulVoucher() external {
+    function testDirectCallerNamingVictimCannotConsumeStatefulVoucher() external {
         PaymentContext memory context = _context(_voucher());
         _assertDecision(policy, context, DenialCodes.Reason.NONE);
 
+        // C calls willPay directly naming A. The node calls as the sender,
+        // so any other caller is denied before state can move.
         vm.expectEmit(true, true, true, true, address(policy));
         emit IHardenedPolicy.Denied(
-            ACCOUNT_A, context.target, context.selector, GAS_LIMIT, A_QUOTA, A_QUOTA, DenialCodes.Reason.BAD_VOUCHER
+            ACCOUNT_A,
+            context.calls[0].to,
+            MockReferenceApp.setValue.selector,
+            GAS_LIMIT * MAX_FEE_PER_GAS,
+            A_QUOTA,
+            A_QUOTA,
+            DenialCodes.Reason.CALLER_MISMATCH
         );
         vm.prank(ACCOUNT_C);
         assertFalse(policy.willPay(context));
@@ -30,14 +38,14 @@ contract PolicyModesAndAdminTest is PolicyFixture {
 
     function testStatefulVoucherNonceIsIndependentOfTransactionNonce() external {
         PaymentContext memory context = _context(_voucher());
-        context.nonce = VOUCHER_NONCE + 1;
+        context.nonce = uint64(VOUCHER_NONCE + 1);
         assertTrue(_willPay(context));
         assertTrue(policy.usedNonces(VOUCHER_NONCE));
         assertFalse(policy.usedNonces(context.nonce));
     }
 
     function testStatelessAdapterBindsTransactionNonce() external {
-        HardenedPolicy stateless = _configuredPolicy(IHardenedPolicy.Mode.Stateless, address(0));
+        HardenedPolicy stateless = _configuredPolicy(IHardenedPolicy.Mode.Stateless);
         VoucherLib.Voucher memory voucher = _voucher();
         PaymentContext memory context = _context(voucher);
         context.payerData = _encode(voucher, stateless.domainSeparator());
@@ -50,20 +58,26 @@ contract PolicyModesAndAdminTest is PolicyFixture {
     }
 
     function testStatelessDecisionsLeaveNoWritesOrLogs() external {
-        HardenedPolicy stateless = _configuredPolicy(IHardenedPolicy.Mode.Stateless, address(0));
+        HardenedPolicy stateless = _configuredPolicy(IHardenedPolicy.Mode.Stateless);
         stateless.setCooldown(1 minutes);
         VoucherLib.Voucher memory voucher = _voucher();
         PaymentContext memory context = _context(voucher);
         context.payerData = _encode(voucher, stateless.domainSeparator());
         vm.recordLogs();
+        vm.prank(ACCOUNT_A);
         assertTrue(stateless.willPay(context));
+        vm.prank(ACCOUNT_A);
         assertTrue(stateless.willPay(context));
+        // A direct caller naming A is denied in stateless mode too.
+        vm.prank(ACCOUNT_C);
+        assertFalse(stateless.willPay(context));
         assertFalse(stateless.usedNonces(VOUCHER_NONCE));
         assertEq(stateless.remainingQuota(ACCOUNT_A), A_QUOTA);
         assertEq(stateless.remainingQuota(ACCOUNT_B), B_QUOTA);
         assertEq(stateless.remainingPoolQuota(), POOL_QUOTA);
 
         context.sender = ACCOUNT_B;
+        vm.prank(ACCOUNT_B);
         assertFalse(stateless.willPay(context));
         assertEq(vm.getRecordedLogs().length, 0);
 
@@ -144,9 +158,9 @@ contract PolicyModesAndAdminTest is PolicyFixture {
 
     function testRejectsInvalidPolicyConfiguration() external {
         vm.expectRevert(IHardenedPolicy.InvalidOwner.selector);
-        new HardenedPolicy(address(0), issuer, POLICY_ID, IHardenedPolicy.Mode.Stateful, PROTOCOL);
-        vm.expectRevert(IHardenedPolicy.InvalidProtocolCaller.selector);
-        new HardenedPolicy(address(this), issuer, POLICY_ID, IHardenedPolicy.Mode.Stateful, address(0));
+        new HardenedPolicy(address(0), issuer, POLICY_ID, IHardenedPolicy.Mode.Stateful);
+        vm.expectRevert(IHardenedPolicy.InvalidIssuer.selector);
+        new HardenedPolicy(address(this), address(0), POLICY_ID, IHardenedPolicy.Mode.Stateful);
         vm.expectRevert(IHardenedPolicy.InvalidIssuer.selector);
         policy.setIssuer(address(0));
         vm.expectRevert(IHardenedPolicy.InvalidOwner.selector);
@@ -189,7 +203,8 @@ contract PolicyModesAndAdminTest is PolicyFixture {
         assertEq(alternateTarget.value(), 7);
     }
 
-    function _assertStaticDecision(HardenedPolicy target, PaymentContext memory context, bool approved) private view {
+    function _assertStaticDecision(HardenedPolicy target, PaymentContext memory context, bool approved) private {
+        vm.prank(context.sender);
         (bool called, bytes memory data) =
             address(target).staticcall(abi.encodeCall(IPaymentContext.willPay, (context)));
         assertTrue(called);

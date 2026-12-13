@@ -3,7 +3,7 @@ pragma solidity 0.8.28;
 
 import {HardenedPolicy} from "../contracts/HardenedPolicy.sol";
 import {IHardenedPolicy} from "../contracts/interfaces/IHardenedPolicy.sol";
-import {PaymentContext} from "../contracts/interfaces/IPaymentContext.sol";
+import {Call, IPaymentContext, PaymentContext} from "../contracts/interfaces/IPaymentContext.sol";
 import {DenialCodes} from "../contracts/libraries/DenialCodes.sol";
 import {VoucherLib} from "../contracts/libraries/VoucherLib.sol";
 import {MockReferenceApp} from "../contracts/mocks/MockReferenceApp.sol";
@@ -20,9 +20,9 @@ contract HardenedPolicyTest is PolicyFixture {
         vm.expectEmit(true, true, true, true, address(policy));
         emit IHardenedPolicy.Approved(
             ACCOUNT_A,
-            context.target,
-            context.selector,
-            GAS_LIMIT,
+            context.calls[0].to,
+            MockReferenceApp.setValue.selector,
+            GAS_LIMIT * MAX_FEE_PER_GAS,
             A_QUOTA,
             A_QUOTA - GAS_LIMIT,
             DenialCodes.Reason.NONE
@@ -65,7 +65,7 @@ contract HardenedPolicyTest is PolicyFixture {
     }
 
     function testDeniesVoucherSignedForAnotherPolicyAddress() external {
-        HardenedPolicy other = _configuredPolicy(IHardenedPolicy.Mode.Stateful, PROTOCOL);
+        HardenedPolicy other = _configuredPolicy(IHardenedPolicy.Mode.Stateful);
         VoucherLib.Voucher memory voucher = _voucher();
         PaymentContext memory context = _context(voucher);
         context.payerData = _encode(voucher, other.domainSeparator());
@@ -75,7 +75,68 @@ contract HardenedPolicyTest is PolicyFixture {
     function testDeniesVoucherOnAnotherChain() external {
         PaymentContext memory context = _context(_voucher());
         vm.chainId(688690);
-        _assertDenial(context, DenialCodes.Reason.BAD_VOUCHER);
+        _assertDenial(context, DenialCodes.Reason.WRONG_CHAIN);
+    }
+
+    function testDeniesContextForAnotherChain() external {
+        PaymentContext memory context = _context(_voucher());
+        context.chainId = 1;
+        _assertDenial(context, DenialCodes.Reason.WRONG_CHAIN);
+    }
+
+    function testWillPaySelectorMatchesOrganiserKit() external pure {
+        assertEq(uint256(uint32(IPaymentContext.willPay.selector)), 0x1e0cf379);
+    }
+
+    function testDeniesBatchCalls() external {
+        PaymentContext memory context = _context(_voucher());
+        Call memory single = context.calls[0];
+        context.calls = new Call[](2);
+        context.calls[0] = single;
+        context.calls[1] = single;
+        _assertDenial(context, DenialCodes.Reason.BATCH_NOT_ALLOWED);
+    }
+
+    function testDeniesEmptyCalls() external {
+        PaymentContext memory context = _context(_voucher());
+        context.calls = new Call[](0);
+        _assertDenial(context, DenialCodes.Reason.BATCH_NOT_ALLOWED);
+    }
+
+    function testDeniesShortCallData() external {
+        PaymentContext memory context = _context(_voucher());
+        context.calls[0].data = hex"5524";
+        _assertDenial(context, DenialCodes.Reason.SELECTOR_NOT_ALLOWED);
+    }
+
+    function testQuotaDebitIsWeiReserve() external {
+        PaymentContext memory context = _context(_voucher());
+        context.maxFeePerGas = 3;
+        assertTrue(_willPay(context));
+        assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA - GAS_LIMIT * 3);
+        assertEq(policy.remainingPoolQuota(), POOL_QUOTA - GAS_LIMIT * 3);
+    }
+
+    function testFeeCanExhaustQuotaThatFitsGasLimit() external {
+        policy.setSenderQuota(ACCOUNT_A, GAS_LIMIT * 2, EPOCH_LENGTH);
+        PaymentContext memory context = _context(_voucher());
+        context.maxFeePerGas = 3;
+        _assertDenial(context, DenialCodes.Reason.QUOTA_EXHAUSTED);
+    }
+
+    function testHugeFeeDeniesWithoutReverting() external {
+        PaymentContext memory context = _context(_voucher());
+        context.maxFeePerGas = type(uint256).max;
+        _assertDenial(context, DenialCodes.Reason.POOL_CEILING);
+    }
+
+    function testZeroFeeDebitsZeroWei() external {
+        PaymentContext memory context = _context(_voucher());
+        context.maxFeePerGas = 0;
+        assertTrue(_willPay(context));
+        assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA);
+        assertEq(policy.remainingPoolQuota(), POOL_QUOTA);
+        assertTrue(policy.usedNonces(VOUCHER_NONCE));
     }
 
     function testDeniesExpired() external {
@@ -114,7 +175,7 @@ contract HardenedPolicyTest is PolicyFixture {
         policy.setAllowedTarget(address(alternateTarget), true);
         policy.setAllowedSelector(address(alternateTarget), MockSponsorTarget.setValue.selector, true);
         PaymentContext memory context = _context(_voucher());
-        context.target = address(alternateTarget);
+        context.calls[0].to = address(alternateTarget);
         _assertDenial(context, DenialCodes.Reason.TARGET_NOT_ALLOWED);
     }
 
@@ -135,7 +196,7 @@ contract HardenedPolicyTest is PolicyFixture {
         policy.setAllowedSelector(voucher.target, voucher.selector, true);
         policy.setAllowedSelector(voucher.target, MockSponsorTarget.setAlternateValue.selector, true);
         PaymentContext memory context = _context(voucher);
-        context.selector = MockSponsorTarget.setAlternateValue.selector;
+        context.calls[0].data = abi.encodeWithSelector(MockSponsorTarget.setAlternateValue.selector, uint256(1));
         _assertDenial(context, DenialCodes.Reason.SELECTOR_NOT_ALLOWED);
     }
 
@@ -143,14 +204,14 @@ contract HardenedPolicyTest is PolicyFixture {
         VoucherLib.Voucher memory voucher = _voucher();
         voucher.valueCap = 1;
         PaymentContext memory context = _context(voucher);
-        context.value = 1;
+        context.calls[0].value = 1;
         _assertDenial(context, DenialCodes.Reason.VALUE_OVER_CAP);
     }
 
     function testDeniesValueAboveVoucherCap() external {
         policy.setCallCaps(1, POLICY_GAS_CAP);
         PaymentContext memory context = _context(_voucher());
-        context.value = 1;
+        context.calls[0].value = 1;
         _assertDenial(context, DenialCodes.Reason.VALUE_OVER_CAP);
     }
 
@@ -158,13 +219,13 @@ contract HardenedPolicyTest is PolicyFixture {
         VoucherLib.Voucher memory voucher = _voucher();
         voucher.gasCap = POLICY_GAS_CAP + 1;
         PaymentContext memory context = _context(voucher);
-        context.gasLimit = voucher.gasCap;
+        context.gasLimit = uint64(voucher.gasCap);
         _assertDenial(context, DenialCodes.Reason.GAS_OVER_CAP);
     }
 
     function testDeniesGasAboveVoucherCap() external {
         PaymentContext memory context = _context(_voucher());
-        context.gasLimit = VOUCHER_GAS_CAP + 1;
+        context.gasLimit = uint64(VOUCHER_GAS_CAP + 1);
         _assertDenial(context, DenialCodes.Reason.GAS_OVER_CAP);
     }
 
@@ -238,8 +299,8 @@ contract HardenedPolicyTest is PolicyFixture {
         policy.setPaused(true);
 
         PaymentContext memory context = _context(_voucher());
-        context.value = 1;
-        context.gasLimit = POLICY_GAS_CAP + 1;
+        context.calls[0].value = 1;
+        context.gasLimit = uint64(POLICY_GAS_CAP + 1);
         context.payerData = hex"01";
         _assertDenial(context, DenialCodes.Reason.PAUSED);
         policy.setPaused(false);
@@ -266,12 +327,12 @@ contract HardenedPolicyTest is PolicyFixture {
         voucher.selector = MockReferenceApp.setValue.selector;
         context.payerData = _encode(voucher);
         _assertDenial(context, DenialCodes.Reason.VALUE_OVER_CAP);
-        context.value = 0;
+        context.calls[0].value = 0;
         _assertDenial(context, DenialCodes.Reason.GAS_OVER_CAP);
-        context.gasLimit = GAS_LIMIT;
+        context.gasLimit = uint64(GAS_LIMIT);
         _assertDenial(context, DenialCodes.Reason.REPLAY);
         voucher.nonce++;
-        context.nonce = voucher.nonce;
+        context.nonce = uint64(voucher.nonce);
         context.payerData = _encode(voucher);
         _assertDenial(context, DenialCodes.Reason.COOLDOWN);
         vm.warp(TEST_TIME + 1 minutes);

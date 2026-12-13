@@ -19,8 +19,11 @@ contract HardenedPolicy is IHardenedPolicy, PaymentContextAdapter {
         bool recorded;
     }
 
+    // Mode A (Stateful) debits wei quotas and consumes voucher nonces on
+    // approval. Mode B (Stateless) writes nothing and binds the voucher
+    // nonce to the transaction nonce. Both modes require the caller to be
+    // the context sender, which is how the node calls willPay.
     Mode public immutable mode;
-    address public immutable protocolCaller;
     bytes32 public immutable policyId;
     bytes32 public immutable domainSeparator;
 
@@ -45,13 +48,9 @@ contract HardenedPolicy is IHardenedPolicy, PaymentContextAdapter {
         _;
     }
 
-    constructor(address initialOwner, address initialIssuer, bytes32 id, Mode policyMode, address caller) {
+    constructor(address initialOwner, address initialIssuer, bytes32 id, Mode policyMode) {
         if (initialOwner == address(0)) revert InvalidOwner();
         if (initialIssuer == address(0)) revert InvalidIssuer();
-        if (policyMode == Mode.Stateful) {
-            if (caller == address(0)) revert InvalidProtocolCaller();
-            protocolCaller = caller;
-        }
 
         owner = initialOwner;
         issuer = initialIssuer;
@@ -157,30 +156,29 @@ contract HardenedPolicy is IHardenedPolicy, PaymentContextAdapter {
     // forge-lint: disable-next-item(reentrancy-events)
     function _willPay(PaymentRequest memory request, bytes calldata payerData) internal override returns (bool) {
         bool stateful = mode == Mode.Stateful;
-        bool authorizedCaller = !stateful || msg.sender == protocolCaller;
-        (DenialCodes.Reason reason, uint256 nonce) = _evaluate(request, payerData, authorizedCaller);
+        (DenialCodes.Reason reason, uint256 nonce) = _evaluate(request, payerData);
         bool approved = reason == DenialCodes.Reason.NONE;
         if (!stateful) return approved;
 
         uint256 quotaBefore = remainingQuota(request.sender);
         if (!approved) {
             emit Denied(
-                request.sender, request.target, request.selector, request.gasLimit, quotaBefore, quotaBefore, reason
+                request.sender, request.target, request.selector, request.debitWei, quotaBefore, quotaBefore, reason
             );
             return false;
         }
 
-        _debit(_senderBudgets[request.sender], request.gasLimit);
-        _debit(_poolBudget, request.gasLimit);
+        _debit(_senderBudgets[request.sender], request.debitWei);
+        _debit(_poolBudget, request.debitWei);
         usedNonces[nonce] = true;
         _lastApprovals[request.sender] = ApprovalTime({timestamp: block.timestamp, recorded: true});
         emit Approved(
             request.sender,
             request.target,
             request.selector,
-            request.gasLimit,
+            request.debitWei,
             quotaBefore,
-            quotaBefore - request.gasLimit,
+            quotaBefore - request.debitWei,
             reason
         );
         return true;
@@ -192,20 +190,27 @@ contract HardenedPolicy is IHardenedPolicy, PaymentContextAdapter {
         override
         returns (bool approved, DenialCodes.Reason reason)
     {
-        (reason,) = _evaluate(request, payerData, true);
+        (reason,) = _evaluate(request, payerData);
         approved = reason == DenialCodes.Reason.NONE;
     }
 
-    function _evaluate(PaymentRequest memory request, bytes calldata payerData, bool authorizedCaller)
+    function _evaluate(PaymentRequest memory request, bytes calldata payerData)
         private
         view
         returns (DenialCodes.Reason reason, uint256 nonce)
     {
         if (paused) return (DenialCodes.Reason.PAUSED, 0);
-        uint256 poolRemaining = remainingPoolQuota();
-        if (poolRemaining == 0 || request.gasLimit > poolRemaining) return (DenialCodes.Reason.POOL_CEILING, 0);
-
-        if (!authorizedCaller || block.chainid != VoucherLib.CHAIN_ID) return (DenialCodes.Reason.BAD_VOUCHER, 0);
+        if (request.debitWei > remainingPoolQuota()) return (DenialCodes.Reason.POOL_CEILING, 0);
+        // The node calls willPay as the recovered sender. A direct caller
+        // naming someone else is denied here, before any state can move, so
+        // it cannot burn a victim quota or consume a victim voucher.
+        if (request.caller != request.sender) return (DenialCodes.Reason.CALLER_MISMATCH, 0);
+        if (request.chainId != VoucherLib.CHAIN_ID || block.chainid != VoucherLib.CHAIN_ID) {
+            return (DenialCodes.Reason.WRONG_CHAIN, 0);
+        }
+        // Sponsorship covers exactly one call. Batches would let extra
+        // calls ride on a voucher signed for one target and selector.
+        if (request.callCount != 1) return (DenialCodes.Reason.BATCH_NOT_ALLOWED, 0);
         (bool valid, VoucherLib.Voucher memory voucher) = VoucherLib.verify(payerData, domainSeparator, issuer);
         if (!valid || voucher.policyId != policyId) return (DenialCodes.Reason.BAD_VOUCHER, 0);
 
@@ -219,7 +224,10 @@ contract HardenedPolicy is IHardenedPolicy, PaymentContextAdapter {
         if (request.target != voucher.target || !allowedTargets[request.target]) {
             return (DenialCodes.Reason.TARGET_NOT_ALLOWED, 0);
         }
-        if (request.selector != voucher.selector || !allowedSelectors[request.target][request.selector]) {
+        if (
+            request.selector == bytes4(0) || request.selector != voucher.selector
+                || !allowedSelectors[request.target][request.selector]
+        ) {
             return (DenialCodes.Reason.SELECTOR_NOT_ALLOWED, 0);
         }
         if (request.value > valueCap || request.value > voucher.valueCap) {
@@ -232,7 +240,7 @@ contract HardenedPolicy is IHardenedPolicy, PaymentContextAdapter {
         bool replay = mode == Mode.Stateful ? usedNonces[voucher.nonce] : voucher.nonce != request.txNonce;
         if (replay) return (DenialCodes.Reason.REPLAY, 0);
         if (_isCoolingDown(request.sender, timestamp)) return (DenialCodes.Reason.COOLDOWN, 0);
-        if (request.gasLimit > remainingQuota(request.sender)) return (DenialCodes.Reason.QUOTA_EXHAUSTED, 0);
+        if (request.debitWei > remainingQuota(request.sender)) return (DenialCodes.Reason.QUOTA_EXHAUSTED, 0);
         return (DenialCodes.Reason.NONE, voucher.nonce);
     }
 

@@ -3,7 +3,7 @@ pragma solidity 0.8.28;
 
 import {HardenedPolicy} from "../contracts/HardenedPolicy.sol";
 import {IHardenedPolicy} from "../contracts/interfaces/IHardenedPolicy.sol";
-import {PaymentContext} from "../contracts/interfaces/IPaymentContext.sol";
+import {Call, PaymentContext} from "../contracts/interfaces/IPaymentContext.sol";
 import {DenialCodes} from "../contracts/libraries/DenialCodes.sol";
 import {VoucherLib} from "../contracts/libraries/VoucherLib.sol";
 import {MockReferenceApp} from "../contracts/mocks/MockReferenceApp.sol";
@@ -14,10 +14,12 @@ abstract contract PolicyFixture is TestBase {
     address internal constant ACCOUNT_A = address(0xA11CE);
     address internal constant ACCOUNT_B = address(0xB0B);
     address internal constant ACCOUNT_C = address(0xCA701);
-    address internal constant PROTOCOL = address(0x8888);
     bytes32 internal constant POLICY_ID = keccak256("Lightkeeper policy test");
     uint64 internal constant EPOCH_LENGTH = 1 days;
     uint64 internal constant TEST_TIME = EPOCH_LENGTH + 5 minutes;
+    // Quotas are wei. The fixture fee is 1 wei per gas so the numbers stay
+    // readable; dedicated tests cover realistic fees and wei debit.
+    uint256 internal constant MAX_FEE_PER_GAS = 1;
     uint256 internal constant A_QUOTA = 300_000;
     uint256 internal constant B_QUOTA = 200_000;
     uint256 internal constant POOL_QUOTA = 600_000;
@@ -40,11 +42,11 @@ abstract contract PolicyFixture is TestBase {
         fixtureSigningKey = wallet.privateKey;
         referenceApp = new MockReferenceApp();
         alternateTarget = new MockSponsorTarget();
-        policy = _configuredPolicy(IHardenedPolicy.Mode.Stateful, PROTOCOL);
+        policy = _configuredPolicy(IHardenedPolicy.Mode.Stateful);
     }
 
-    function _configuredPolicy(IHardenedPolicy.Mode mode, address caller) internal returns (HardenedPolicy configured) {
-        configured = new HardenedPolicy(address(this), issuer, POLICY_ID, mode, caller);
+    function _configuredPolicy(IHardenedPolicy.Mode mode) internal returns (HardenedPolicy configured) {
+        configured = new HardenedPolicy(address(this), issuer, POLICY_ID, mode);
         configured.setAllowedTarget(address(referenceApp), true);
         configured.setAllowedSelector(address(referenceApp), MockReferenceApp.setValue.selector, true);
         configured.setCallCaps(0, POLICY_GAS_CAP);
@@ -66,17 +68,24 @@ abstract contract PolicyFixture is TestBase {
         });
     }
 
-    function _context(VoucherLib.Voucher memory voucher) internal returns (PaymentContext memory) {
-        return PaymentContext({
-            sender: voucher.sender,
-            target: voucher.target,
-            selector: voucher.selector,
-            value: 0,
-            gasLimit: GAS_LIMIT,
-            gasPrice: 7,
-            payerData: _encode(voucher),
-            nonce: voucher.nonce
-        });
+    function _context(VoucherLib.Voucher memory voucher) internal returns (PaymentContext memory context) {
+        context.chainId = 688689;
+        context.sender = voucher.sender;
+        context.nonce = uint64(voucher.nonce);
+        context.gasLimit = uint64(GAS_LIMIT);
+        context.maxFeePerGas = MAX_FEE_PER_GAS;
+        context.effectivePriorityFeePerGas = 0;
+        context.calls = new Call[](1);
+        context.calls[0] =
+            Call({to: voucher.target, value: 0, data: abi.encodeWithSelector(voucher.selector, uint256(1))});
+        context.payerData = _encode(voucher);
+    }
+
+    function _debitWei(PaymentContext memory context) internal pure returns (uint256) {
+        if (context.maxFeePerGas != 0 && uint256(context.gasLimit) > type(uint256).max / context.maxFeePerGas) {
+            return type(uint256).max;
+        }
+        return uint256(context.gasLimit) * context.maxFeePerGas;
     }
 
     function _encode(VoucherLib.Voucher memory voucher) internal returns (bytes memory) {
@@ -88,15 +97,15 @@ abstract contract PolicyFixture is TestBase {
         return abi.encode(voucher, abi.encodePacked(r, s, v));
     }
 
+    // The node calls willPay as the recovered sender, so the fixture does
+    // the same. Direct-caller attacks prank someone else on purpose.
     function _willPay(PaymentContext memory context) internal returns (bool) {
-        vm.prank(PROTOCOL);
+        vm.prank(context.sender);
         return policy.willPay(context);
     }
 
-    function _assertDecision(HardenedPolicy target, PaymentContext memory context, DenialCodes.Reason reason)
-        internal
-        view
-    {
+    function _assertDecision(HardenedPolicy target, PaymentContext memory context, DenialCodes.Reason reason) internal {
+        vm.prank(context.sender);
         (bool approved, DenialCodes.Reason actual) = target.preview(context);
         assertEq(uint256(actual), uint256(reason));
         assertEq(approved, reason == DenialCodes.Reason.NONE);
@@ -109,9 +118,18 @@ abstract contract PolicyFixture is TestBase {
         uint256 poolQuota = policy.remainingPoolQuota();
         bool nonceUsed = policy.usedNonces(context.nonce);
         _assertDecision(policy, context, reason);
+        address eventTarget = context.calls.length == 1 ? context.calls[0].to : address(0);
+        bytes4 eventSelector = bytes4(0);
+        if (context.calls.length == 1 && context.calls[0].data.length >= 4) {
+            bytes memory data = context.calls[0].data;
+            eventSelector = bytes4(
+                (uint32(uint8(data[0])) << 24) | (uint32(uint8(data[1])) << 16) | (uint32(uint8(data[2])) << 8)
+                    | uint32(uint8(data[3]))
+            );
+        }
         vm.expectEmit(true, true, true, true, address(policy));
         emit IHardenedPolicy.Denied(
-            context.sender, context.target, context.selector, context.gasLimit, senderQuota, senderQuota, reason
+            context.sender, eventTarget, eventSelector, _debitWei(context), senderQuota, senderQuota, reason
         );
         assertFalse(_willPay(context));
         assertEq(policy.remainingQuota(context.sender), senderQuota);

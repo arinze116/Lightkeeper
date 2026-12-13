@@ -13,7 +13,6 @@ interface IHardenedPolicy {
     error NotPendingOwner();
     error InvalidOwner();
     error InvalidIssuer();
-    error InvalidProtocolCaller();
     error InvalidEpochLength();
     error WithdrawalsPaused();
     error InvalidRecipient();
@@ -24,7 +23,7 @@ interface IHardenedPolicy {
         address indexed sender,
         address indexed target,
         bytes4 indexed selector,
-        uint256 gasCap,
+        uint256 debitWei,
         uint256 quotaBefore,
         uint256 quotaAfter,
         DenialCodes.Reason reason
@@ -33,7 +32,7 @@ interface IHardenedPolicy {
         address indexed sender,
         address indexed target,
         bytes4 indexed selector,
-        uint256 gasCap,
+        uint256 debitWei,
         uint256 quotaBefore,
         uint256 quotaAfter,
         DenialCodes.Reason reason
@@ -55,7 +54,6 @@ interface IHardenedPolicy {
     function pendingOwner() external view returns (address);
     function issuer() external view returns (address);
     function mode() external view returns (Mode);
-    function protocolCaller() external view returns (address);
     function policyId() external view returns (bytes32);
     function domainSeparator() external view returns (bytes32);
     function paused() external view returns (bool);
@@ -66,6 +64,8 @@ interface IHardenedPolicy {
     function allowedTargets(address target) external view returns (bool);
     function allowedSelectors(address target, bytes4 selector) external view returns (bool);
     function usedNonces(uint256 nonce) external view returns (bool);
+    // Quotas and the pool ceiling are denominated in wei. An approval
+    // debits gasLimit * maxFeePerGas from both budgets.
     function senderQuota(address sender) external view returns (uint256 limit, uint64 epochLength);
     function poolCeiling() external view returns (uint256 limit, uint64 epochLength);
     function remainingQuota(address sender) external view returns (uint256);
