@@ -2,10 +2,13 @@
 // the real Pharos interface from the organiser starter kit ISponsor.sol,
 // Atlantic v0.19.0. willPay selector 0x1e0cf379, pinned by a test.
 
+// Order matches DenialCodes.Reason in contracts/libraries/DenialCodes.sol.
+// POOL_CEILING was removed on 2026-12-14 with the on-chain pool ceiling
+// (ADR 0004), so reasons after PAUSED shifted down by one number compared
+// with the first Atlantic deployment.
 export const DENIAL_REASONS = [
   "NONE",
   "PAUSED",
-  "POOL_CEILING",
   "BAD_VOUCHER",
   "EXPIRED",
   "SENDER_MISMATCH",
@@ -92,13 +95,6 @@ export const policyAbi = [
   },
   {
     type: "function",
-    name: "remainingPoolQuota",
-    inputs: [],
-    outputs: [{ name: "", type: "uint256" }],
-    stateMutability: "view",
-  },
-  {
-    type: "function",
     name: "domainSeparator",
     inputs: [],
     outputs: [{ name: "", type: "bytes32" }],
@@ -173,20 +169,6 @@ export const policyAbi = [
     ],
     outputs: [],
     stateMutability: "nonpayable",
-  },
-  {
-    type: "function",
-    name: "setPoolCeiling",
-    inputs: [{ name: "ceiling", type: "uint256" }],
-    outputs: [],
-    stateMutability: "nonpayable",
-  },
-  {
-    type: "function",
-    name: "poolCeiling",
-    inputs: [],
-    outputs: [{ name: "limit", type: "uint256" }],
-    stateMutability: "view",
   },
   {
     type: "function",
@@ -345,11 +327,6 @@ export const policyAbi = [
     type: "event",
     name: "VaultExitClaimed",
     inputs: [{ name: "amount", type: "uint256", indexed: false }],
-  },
-  {
-    type: "event",
-    name: "PoolCeilingUpdated",
-    inputs: [{ name: "ceiling", type: "uint256", indexed: false }],
   },
 ] as const;
 

@@ -48,7 +48,6 @@ interface IHardenedPolicy {
     event MaxVoucherNonceWindowUpdated(uint64 window);
     event CooldownUpdated(uint64 nonceInterval);
     event SenderQuotaUpdated(address indexed sender, uint256 quota, uint64 epochLength);
-    event PoolCeilingUpdated(uint256 ceiling);
     event PauseUpdated(bool paused);
     event PoolWithdrawn(address indexed recipient, uint256 amount);
     event VaultMaxGasPriceUpdated(uint256 maxGasPrice);
@@ -75,18 +74,19 @@ interface IHardenedPolicy {
     function allowedTargets(address target) external view returns (bool);
     function allowedSelectors(address target, bytes4 selector) external view returns (bool);
     function usedNonces(uint256 nonce) external view returns (bool);
-    // Quotas and the pool ceiling are denominated in wei. An approval
-    // debits gasLimit * maxFeePerGas from both budgets. Sender quota
-    // epochs are sender-nonce windows: epoch = txNonce / epochLength,
-    // with epochLength counted in sender transactions. The pool ceiling
-    // is cumulative over the policy lifetime and never resets by itself.
+    // Sender quotas are denominated in wei. An approval debits
+    // gasLimit * maxFeePerGas from the sender budget only. There is no
+    // on-chain pool ceiling or shared pool counter: approvals for
+    // different senders write no common storage slot, and pool totals
+    // are aggregated off-chain from Approved events. See ADR 0004.
+    // Sender quota epochs are sender-nonce windows:
+    // epoch = txNonce / epochLength, with epochLength counted in
+    // sender transactions.
     function senderQuota(address sender) external view returns (uint256 limit, uint64 epochLength);
-    function poolCeiling() external view returns (uint256 limit);
     // Remaining quota in the sender's last recorded epoch. Use
     // remainingQuotaAt for a prospective transaction nonce.
     function remainingQuota(address sender) external view returns (uint256);
     function remainingQuotaAt(address sender, uint256 txNonce) external view returns (uint256);
-    function remainingPoolQuota() external view returns (uint256);
     function lockedBalance() external view returns (uint256);
     function vaultStatus()
         external
@@ -102,7 +102,6 @@ interface IHardenedPolicy {
     function setMaxVoucherNonceWindow(uint64 window) external;
     function setCooldown(uint64 nonceInterval) external;
     function setSenderQuota(address sender, uint256 quota, uint64 epochLength) external;
-    function setPoolCeiling(uint256 ceiling) external;
     function setPaused(bool shouldPause) external;
     function withdrawPool(address payable recipient, uint256 amount) external;
     // SponsorRegistry vault wrappers, owner only. Set the gas-price cap

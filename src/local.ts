@@ -54,7 +54,6 @@ export const MAX_FEE_PER_GAS = 1_000_000_000n;
 export const DEBIT_WEI = GAS_LIMIT * MAX_FEE_PER_GAS;
 export const A_QUOTA = 400000n * MAX_FEE_PER_GAS;
 export const B_QUOTA = 250000n * MAX_FEE_PER_GAS;
-export const POOL_QUOTA = 800000n * MAX_FEE_PER_GAS;
 export const SET_VALUE_SELECTOR = toFunctionSelector("setValue(uint256)") as Hex;
 export const SET_ALTERNATE_SELECTOR = toFunctionSelector("setAlternateValue(uint256)") as Hex;
 
@@ -180,7 +179,6 @@ export async function deployLocal(rpcUrl: string): Promise<LocalDeployment> {
   await configure("setCallCaps", [0n, POLICY_GAS_CAP]);
   await configure("setSenderQuota", [accountA.address, A_QUOTA, EPOCH_LENGTH]);
   await configure("setSenderQuota", [accountB.address, B_QUOTA, EPOCH_LENGTH]);
-  await configure("setPoolCeiling", [POOL_QUOTA]);
   // Organiser deploy order against the mock registry: gas-price cap
   // first, then lock funds. Local contexts use a 1 gwei max fee.
   await configure("setVaultMaxGasPrice", [10_000_000_000n]);
@@ -287,6 +285,7 @@ export interface WillPayOutcome {
   receipt: TransactionReceipt;
   approved: boolean;
   reason: DenialReason;
+  debitWei: bigint;
   quotaBefore: bigint;
   quotaAfter: bigint;
 }
@@ -294,13 +293,14 @@ export interface WillPayOutcome {
 export function decodePolicyEvent(
   deployment: LocalDeployment,
   receipt: TransactionReceipt,
-): { approved: boolean; reason: DenialReason; quotaBefore: bigint; quotaAfter: bigint } | null {
+): { approved: boolean; reason: DenialReason; debitWei: bigint; quotaBefore: bigint; quotaAfter: bigint } | null {
   for (const log of receipt.logs) {
     if (log.address.toLowerCase() !== deployment.policyAddress.toLowerCase()) continue;
     try {
       const decoded = decodeEventLog({ abi: policyAbi, data: log.data, topics: log.topics });
       if (decoded.eventName === "Approved" || decoded.eventName === "Denied") {
         const args = decoded.args as unknown as {
+          debitWei: bigint;
           quotaBefore: bigint;
           quotaAfter: bigint;
           reason: number;
@@ -308,6 +308,7 @@ export function decodePolicyEvent(
         return {
           approved: decoded.eventName === "Approved",
           reason: denialReason(Number(args.reason)),
+          debitWei: args.debitWei,
           quotaBefore: args.quotaBefore,
           quotaAfter: args.quotaAfter,
         };
@@ -397,8 +398,8 @@ export function setValueData(value: bigint): Hex {
   return encodeFunctionData({ abi: referenceAppAbi, functionName: "setValue", args: [value] });
 }
 
-export async function quotas(deployment: LocalDeployment): Promise<{ a: bigint; b: bigint; pool: bigint }> {
-  const [a, b, pool] = await Promise.all([
+export async function quotas(deployment: LocalDeployment): Promise<{ a: bigint; b: bigint }> {
+  const [a, b] = await Promise.all([
     deployment.publicClient.readContract({
       address: deployment.policyAddress,
       abi: policyAbi,
@@ -411,13 +412,8 @@ export async function quotas(deployment: LocalDeployment): Promise<{ a: bigint; 
       functionName: "remainingQuota",
       args: [deployment.accountB.address],
     }),
-    deployment.publicClient.readContract({
-      address: deployment.policyAddress,
-      abi: policyAbi,
-      functionName: "remainingPoolQuota",
-    }),
   ]);
-  return { a, b, pool };
+  return { a, b };
 }
 
 export async function balanceOf(deployment: LocalDeployment, address: Address): Promise<bigint> {

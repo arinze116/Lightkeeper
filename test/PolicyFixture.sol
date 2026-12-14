@@ -26,7 +26,6 @@ abstract contract PolicyFixture is TestBase {
     uint256 internal constant MAX_FEE_PER_GAS = 1;
     uint256 internal constant A_QUOTA = 300_000;
     uint256 internal constant B_QUOTA = 200_000;
-    uint256 internal constant POOL_QUOTA = 600_000;
     uint256 internal constant GAS_LIMIT = 50_000;
     uint256 internal constant VOUCHER_GAS_CAP = 60_000;
     uint256 internal constant POLICY_GAS_CAP = 80_000;
@@ -60,7 +59,6 @@ abstract contract PolicyFixture is TestBase {
         configured.setCallCaps(0, POLICY_GAS_CAP);
         configured.setSenderQuota(ACCOUNT_A, A_QUOTA, EPOCH_LENGTH);
         configured.setSenderQuota(ACCOUNT_B, B_QUOTA, EPOCH_LENGTH);
-        configured.setPoolCeiling(POOL_QUOTA);
     }
 
     function _voucher() internal view returns (VoucherLib.Voucher memory) {
@@ -125,7 +123,6 @@ abstract contract PolicyFixture is TestBase {
         uint256 senderQuota = policy.remainingQuotaAt(context.sender, context.nonce);
         uint256 aQuota = policy.remainingQuota(ACCOUNT_A);
         uint256 bQuota = policy.remainingQuota(ACCOUNT_B);
-        uint256 poolQuota = policy.remainingPoolQuota();
         bool nonceUsed = policy.usedNonces(context.nonce);
         _assertDecision(policy, context, reason);
         address eventTarget = context.calls.length == 1 ? context.calls[0].to : address(0);
@@ -145,7 +142,6 @@ abstract contract PolicyFixture is TestBase {
         assertEq(policy.remainingQuotaAt(context.sender, context.nonce), senderQuota);
         assertEq(policy.remainingQuota(ACCOUNT_A), aQuota);
         assertEq(policy.remainingQuota(ACCOUNT_B), bQuota);
-        assertEq(policy.remainingPoolQuota(), poolQuota);
         assertEq(policy.usedNonces(context.nonce), nonceUsed);
     }
 }

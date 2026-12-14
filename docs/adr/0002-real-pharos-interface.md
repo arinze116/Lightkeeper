@@ -1,6 +1,6 @@
 # ADR 0002. Real Pharos interface adaptation
 
-Status: Accepted, 2026-12-13. Supersedes the interface assumptions in ADR 0001. The time-based expiry, cooldown, and budget epochs described here are superseded by ADR 0003, which moves them to sender nonces for determinism and adds the SponsorRegistry vault wrappers.
+Status: Accepted, 2026-12-13. Supersedes the interface assumptions in ADR 0001. The time-based expiry, cooldown, and budget epochs described here are superseded by ADR 0003, which moves them to sender nonces for determinism and adds the SponsorRegistry vault wrappers. The pool ceiling in decisions 3 and 4 is superseded by ADR 0004, which removes the shared pool counter and the ceiling.
 
 The organiser starter kit `ISponsor.sol`, Atlantic v0.19.0, published the real sponsored transaction interface. `PaymentContext` carries `chainId`, `sender`, `nonce`, `gasLimit`, `maxFeePerGas`, `effectivePriorityFeePerGas`, `calls`, and `payerData`. Each `Call` carries `to`, `value`, and `data`. `willPay` returns bool, selector `0x1e0cf379`, pinned by a Solidity test and a TypeScript test.
 

@@ -1,8 +1,9 @@
 # ADR 0003. Deterministic nonce policy and SponsorRegistry vault wrappers
 
 Status: Accepted, 2026-12-14. Supersedes the time-based parts of ADR 0001
-and ADR 0002. The denial order, denial codes, wei reserve accounting, and
-caller rule from ADR 0002 are unchanged.
+and ADR 0002. The pool ceiling decision below is superseded by ADR 0004,
+which removes the shared pool counter and the on-chain ceiling. Denial
+reason numbers after PAUSED shifted down by one with that removal.
 
 ## Why
 
@@ -59,12 +60,12 @@ policy whose registry address has no code, which would revert if
    reconfiguring after an epoch has already rolled over, but before the
    sender's next approval, carries the old spend into the new epoch.
    Reconfigure with that in mind.
-5. The pool ceiling is cumulative over the policy lifetime.
-   `setPoolCeiling(ceiling)` takes one argument and there is no epoch
-   reset, because a shared pool has no single sender nonce to window by
-   coherently. Recorded spend stays recorded when the ceiling changes.
-   The only way to restore headroom is to raise the ceiling. Size it as
-   a total budget for the deployment, not as a daily budget.
+5. Superseded by ADR 0004. This decision originally made the pool
+   ceiling cumulative over the policy lifetime, gated by a global
+   `_poolSpent` counter written on every approval. That shared slot
+   serialises parallel transactions, so the counter, the ceiling, and
+   the `POOL_CEILING` denial were removed. Pool totals are aggregated
+   off-chain from `Approved` events.
 6. The constructor takes the SponsorRegistry first:
    `HardenedPolicy(address registry, address initialOwner, address
    initialIssuer, bytes32 policyId, Mode policyMode)`. A zero registry
@@ -111,10 +112,10 @@ count, not per unit of time.
   kind, sponsored or not. Size `epochLength` for the sender's expected
   transaction rate. An epoch length of 1000 means the quota covers each
   block of 1000 sender transactions.
-- The pool ceiling never resets. A deployment that sponsors at a steady
-  rate will reach it and start denying `POOL_CEILING` until the owner
-  raises it. Monitor `remainingPoolQuota` and treat raising the ceiling
-  as a deliberate budget decision.
+- There is no on-chain aggregate ceiling across senders. Watch the
+  off-chain pool total from `Approved` events and pause, stop issuing
+  vouchers, or lower sender quotas to stop aggregate spend. See
+  ADR 0004.
 - The policy does not deploy paused, unlike ChallengeSponsor. Budgets
   and caps start at zero, so a positive reserve denies until configured.
   The deploy sequence in the README pauses first, then configures, then
@@ -125,8 +126,8 @@ count, not per unit of time.
 1. Deploy with the Atlantic registry address, owner, issuer, policy ID,
    and mode.
 2. `setPaused(true)`, then configure allowlist, call caps, sender
-   quotas, pool ceiling, and the voucher nonce window if the default
-   100 does not fit.
+   quotas, and the voucher nonce window if the default 100 does not
+   fit.
 3. `setVaultMaxGasPrice` with the intended cap, for example 10 gwei.
    Note the water level: at a 10 gwei cap the kit puts it at about
    200 PROS locked.

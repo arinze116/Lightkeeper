@@ -98,27 +98,23 @@ contract DeterministicPolicyTest is PolicyFixture {
         context.nonce = 60;
         assertTrue(_willPay(context));
         assertEq(policy.remainingQuota(ACCOUNT_A), 0);
-        // The pool ceiling is cumulative across both epochs.
-        assertEq(policy.remainingPoolQuota(), POOL_QUOTA - GAS_LIMIT * 2);
     }
 
-    function testPoolCeilingIsCumulativeUntilRaised() external {
-        policy.setPoolCeiling(GAS_LIMIT);
+    function testSecondSenderApprovesAfterFirstExhaustsOwnQuota() external {
+        // No shared pool ceiling means one sender spending its whole
+        // quota never blocks another sender. Only the per-sender
+        // budget gates an approval, and pool totals are aggregated
+        // off-chain from Approved events.
+        policy.setSenderQuota(ACCOUNT_A, GAS_LIMIT, EPOCH_LENGTH);
         VoucherLib.Voucher memory voucher = _voucher();
         assertTrue(_willPay(_context(voucher)));
         voucher.nonce++;
-        PaymentContext memory context = _context(voucher);
-        // Far future sender nonce, fresh sender epoch, still no pool
-        // headroom. Only raising the ceiling restores it, and the spend
-        // already recorded stays recorded.
-        context.nonce = 1_000_000;
-        voucher.expiryNonce = 1_000_050;
-        context.payerData = _encode(voucher);
-        _assertDenial(context, DenialCodes.Reason.POOL_CEILING);
-        policy.setPoolCeiling(GAS_LIMIT * 2);
-        assertEq(policy.remainingPoolQuota(), GAS_LIMIT);
-        assertTrue(_willPay(context));
-        assertEq(policy.remainingPoolQuota(), 0);
+        _assertDenial(_context(voucher), DenialCodes.Reason.QUOTA_EXHAUSTED);
+        voucher.sender = ACCOUNT_B;
+        voucher.nonce++;
+        assertTrue(_willPay(_context(voucher)));
+        assertEq(policy.remainingQuota(ACCOUNT_A), 0);
+        assertEq(policy.remainingQuota(ACCOUNT_B), B_QUOTA - GAS_LIMIT);
     }
 
     function testZeroFeeUnconfiguredSenderApprovesWithoutReverting() external {
@@ -131,7 +127,6 @@ contract DeterministicPolicyTest is PolicyFixture {
         context.maxFeePerGas = 0;
         assertTrue(_willPay(context));
         assertTrue(policy.usedNonces(VOUCHER_NONCE));
-        assertEq(policy.remainingPoolQuota(), POOL_QUOTA);
     }
 
     function testWillPayMakesNoRegistryCall() external {
@@ -144,7 +139,6 @@ contract DeterministicPolicyTest is PolicyFixture {
         isolated.setAllowedSelector(address(referenceApp), MockReferenceApp.setValue.selector, true);
         isolated.setCallCaps(0, POLICY_GAS_CAP);
         isolated.setSenderQuota(ACCOUNT_A, A_QUOTA, EPOCH_LENGTH);
-        isolated.setPoolCeiling(POOL_QUOTA);
         VoucherLib.Voucher memory voucher = _voucher();
         PaymentContext memory context = _context(voucher);
         context.payerData = _encode(voucher, isolated.domainSeparator());

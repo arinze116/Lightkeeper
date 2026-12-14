@@ -61,7 +61,6 @@ test("preflight reports activation unknown without a checker", async () => {
 test("fixForDenial covers every reason", () => {
   for (const reason of [
     "PAUSED",
-    "POOL_CEILING",
     "BAD_VOUCHER",
     "EXPIRED",
     "SENDER_MISMATCH",

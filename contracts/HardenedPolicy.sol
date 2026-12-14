@@ -16,9 +16,12 @@ import {VoucherLib} from "./libraries/VoucherLib.sol";
 ///      - voucher expiry is an expiryNonce, bounded by a nonce window;
 ///      - cooldown is nonce spacing since the last approval;
 ///      - sender quota epochs are nonce windows, epoch = txNonce /
-///        epochLength with epochLength counted in sender transactions;
-///      - the pool ceiling is cumulative, because a shared pool has no
-///        single sender nonce to window by. It never resets by itself.
+///        epochLength with epochLength counted in sender transactions.
+///      There is no shared pool counter. An approval writes only slots
+///      keyed by its sender and its voucher nonce, so approvals for
+///      different senders share no storage slot and the parallel
+///      scheduler does not serialise them. Pool totals are aggregated
+///      off-chain from Approved events. See ADR 0004.
 ///      The only block value read anywhere is block.chainid. Registry
 ///      calls happen only in the owner-only vault wrappers, never in
 ///      willPay. See docs/adr/0003-deterministic-nonce-policy.md for the
@@ -65,8 +68,6 @@ contract HardenedPolicy is IHardenedPolicy, PaymentContextAdapter {
     mapping(uint256 => bool) public usedNonces;
     mapping(address => Budget) private _senderBudgets;
     mapping(address => LastApproval) private _lastApprovals;
-    uint256 private _poolLimit;
-    uint256 private _poolSpent;
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner();
@@ -159,14 +160,6 @@ contract HardenedPolicy is IHardenedPolicy, PaymentContextAdapter {
         emit SenderQuotaUpdated(sender, quota, epochLength);
     }
 
-    /// @notice Sets the cumulative pool ceiling in wei. Spend already
-    ///         recorded stays recorded. There is no epoch reset, so the
-    ///         only way to restore headroom is to raise the ceiling.
-    function setPoolCeiling(uint256 ceiling) external onlyOwner {
-        _poolLimit = ceiling;
-        emit PoolCeilingUpdated(ceiling);
-    }
-
     function setPaused(bool shouldPause) external onlyOwner {
         paused = shouldPause;
         emit PauseUpdated(shouldPause);
@@ -255,10 +248,6 @@ contract HardenedPolicy is IHardenedPolicy, PaymentContextAdapter {
         return (budget.limit, budget.epochLength);
     }
 
-    function poolCeiling() external view returns (uint256 limit) {
-        return _poolLimit;
-    }
-
     /// @notice Remaining quota in the sender's last recorded epoch. This
     ///         does not roll forward on its own, because the contract
     ///         cannot know the sender's current nonce. For a prospective
@@ -278,10 +267,6 @@ contract HardenedPolicy is IHardenedPolicy, PaymentContextAdapter {
         return budget.limit > spent ? budget.limit - spent : 0;
     }
 
-    function remainingPoolQuota() public view returns (uint256) {
-        return _poolLimit > _poolSpent ? _poolLimit - _poolSpent : 0;
-    }
-
     // Signature recovery uses the EVM precompile, which cannot call back.
     // forge-lint: disable-next-item(reentrancy-events)
     function _willPay(PaymentRequest memory request, bytes calldata payerData) internal override returns (bool) {
@@ -299,7 +284,6 @@ contract HardenedPolicy is IHardenedPolicy, PaymentContextAdapter {
         }
 
         _debitSender(request.sender, request.txNonce, request.debitWei);
-        _poolSpent += request.debitWei;
         usedNonces[nonce] = true;
         _lastApprovals[request.sender] = LastApproval({txNonce: request.txNonce, recorded: true});
         emit Approved(
@@ -330,7 +314,6 @@ contract HardenedPolicy is IHardenedPolicy, PaymentContextAdapter {
         returns (DenialCodes.Reason reason, uint256 nonce)
     {
         if (paused) return (DenialCodes.Reason.PAUSED, 0);
-        if (request.debitWei > remainingPoolQuota()) return (DenialCodes.Reason.POOL_CEILING, 0);
         // The node calls willPay as the recovered sender. A direct caller
         // naming someone else is denied here, before any state can move, so
         // it cannot burn a victim quota or consume a victim voucher.

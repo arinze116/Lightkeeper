@@ -2,6 +2,7 @@ import type { Hex } from "viem";
 import { fetchTxEvidence } from "../../src/evidence.js";
 import {
   executeTarget,
+  quotas,
   issueFor,
   makeContext,
   setValueData,
@@ -156,17 +157,23 @@ export async function attackA12(ctx: StormContext): Promise<void> {
 }
 
 export async function attackA13(ctx: StormContext, deployMicroPolicy: () => Promise<LocalDeployment>): Promise<void> {
-  const d = ctx.deployment;
   const before = await quotaState(ctx);
   const micro = await deployMicroPolicy();
+  // Each sender has exactly one sponsorship slot of its own quota left.
+  // There is no shared pool slot to race for: approvals write only
+  // sender-keyed and voucher-nonce-keyed slots, so concurrent approvals
+  // for different senders must both succeed and debit only their own
+  // budgets. The pool total is the sum of Approved event debits,
+  // aggregated off-chain.
+  const microBefore = await quotas(micro);
   const aIssued = await issueFor(micro, micro.accountA.address);
   const bIssued = await issueFor(micro, micro.accountB.address);
   const [aNonce, bNonce] = await Promise.all([
     micro.publicClient.getTransactionCount({ address: micro.accountA.address }),
     micro.publicClient.getTransactionCount({ address: micro.accountB.address }),
   ]);
-  // Concurrent submission for the last sponsorship slot in the micro pool.
-  // Each sender submits its own willPay, as the node would call it.
+  // Concurrent submission. Each sender submits its own willPay, as the
+  // node would call it.
   const [aOutcome, bOutcome] = await Promise.all([
     submitWillPay(micro, makeContext(micro, aIssued), { nonce: aNonce }),
     submitWillPay(micro, makeContext(micro, bIssued), { nonce: bNonce }),
@@ -177,23 +184,34 @@ export async function attackA13(ctx: StormContext, deployMicroPolicy: () => Prom
       x.receipt.transactionIndex - y.receipt.transactionIndex,
   );
   const approvedCount = outcomes.filter((o) => o.approved).length;
-  const loser = outcomes.find((o) => !o.approved);
+  const approvedEventTotal = outcomes
+    .filter((o) => o.approved)
+    .reduce((sum, o) => sum + o.debitWei, 0n);
+  const microAfter = await quotas(micro);
   const after = await quotaState(ctx);
   record(ctx, {
     id: "A13",
-    name: "Concurrent last-slot race (bonus)",
-    threat: "Two authorised accounts race for one remaining sponsorship slot in a dedicated micro pool.",
-    expected: "Exactly one approved. The other denied predictably. In-block order reconstructed from receipts. Base quotas untouched.",
+    name: "Concurrent approvals, no shared slot (bonus)",
+    threat: "Two authorised accounts submit sponsored requests at the same time, each with exactly one slot of its own quota left. A shared pool counter would serialise them on one storage slot and deny one of them.",
+    expected: "Both approved. Each sender debits exactly its own budget to zero. The off-chain pool total from Approved events equals the sum of both debits. Base quotas untouched.",
     observed: `Approved count ${approvedCount}. Order by block and index: ${outcomes
       .map((o) => `${o.hash.slice(0, 10)} block ${o.receipt.blockNumber} index ${o.receipt.transactionIndex} ${o.approved ? "approved" : `denied ${o.reason}`}`)
-      .join("; ")}.`,
+      .join("; ")}. Micro quota A ${microBefore.a} to ${microAfter.a}, B ${microBefore.b} to ${microAfter.b}. Approved event debit total ${approvedEventTotal} wei.`,
     verdict: verdict(
-      approvedCount === 1 && loser !== undefined && loser.reason === "POOL_CEILING" && after.a === before.a && after.b === before.b,
+      approvedCount === 2 &&
+        microBefore.a === DEBIT_WEI &&
+        microBefore.b === DEBIT_WEI &&
+        microAfter.a === 0n &&
+        microAfter.b === 0n &&
+        approvedEventTotal === DEBIT_WEI * 2n &&
+        aOutcome.quotaBefore - aOutcome.quotaAfter === DEBIT_WEI &&
+        bOutcome.quotaBefore - bOutcome.quotaAfter === DEBIT_WEI &&
+        after.a === before.a &&
+        after.b === before.b,
     ),
     txHashes: outcomes.map((o) => o.hash),
-    denialReason: loser?.reason,
     before,
     after,
-    notes: `Micro policy ${micro.policyAddress} with a one-slot pool ceiling, separate from the base policy. Local ordering is Anvil automine order, not Atlantic ordering.`,
+    notes: `Micro policy ${micro.policyAddress} with one slot of quota per sender and no shared pool ceiling, separate from the base policy. Pool totals come from Approved events off-chain. Local ordering is Anvil automine order, not Atlantic ordering.`,
   });
 }

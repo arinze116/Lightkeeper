@@ -18,8 +18,6 @@ export interface AttackRecord {
   quotaAAfter: string;
   quotaBBefore: string;
   quotaBAfter: string;
-  poolQuotaBefore?: string;
-  poolQuotaAfter?: string;
   explorerLinks: string[];
   notes?: string;
 }
@@ -78,9 +76,6 @@ export function renderAttackMatrix(meta: EvidenceMeta, attacks: AttackRecord[]):
     if (a.denialReason) lines.push(`Denial reason: ${a.denialReason}`);
     if (a.senderBalanceBefore !== undefined) {
       lines.push(`Sender balance: ${a.senderBalanceBefore} to ${a.senderBalanceAfter} wei`);
-    }
-    if (a.poolQuotaBefore !== undefined) {
-      lines.push(`Pool quota: ${a.poolQuotaBefore} to ${a.poolQuotaAfter}`);
     }
     if (a.txHashes.length > 0) {
       lines.push("");

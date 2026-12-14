@@ -29,7 +29,6 @@ contract PolicyModesAndAdminTest is PolicyFixture {
         vm.prank(ACCOUNT_C);
         assertFalse(policy.willPay(context));
         assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA);
-        assertEq(policy.remainingPoolQuota(), POOL_QUOTA);
         assertFalse(policy.usedNonces(VOUCHER_NONCE));
 
         assertTrue(_willPay(context));
@@ -76,7 +75,6 @@ contract PolicyModesAndAdminTest is PolicyFixture {
         assertFalse(stateless.usedNonces(VOUCHER_NONCE));
         assertEq(stateless.remainingQuota(ACCOUNT_A), A_QUOTA);
         assertEq(stateless.remainingQuota(ACCOUNT_B), B_QUOTA);
-        assertEq(stateless.remainingPoolQuota(), POOL_QUOTA);
 
         context.sender = ACCOUNT_B;
         vm.prank(ACCOUNT_B);
@@ -139,8 +137,6 @@ contract PolicyModesAndAdminTest is PolicyFixture {
         vm.expectRevert(IHardenedPolicy.NotOwner.selector);
         policy.setSenderQuota(ACCOUNT_A, 0, EPOCH_LENGTH);
         vm.expectRevert(IHardenedPolicy.NotOwner.selector);
-        policy.setPoolCeiling(0);
-        vm.expectRevert(IHardenedPolicy.NotOwner.selector);
         policy.setPaused(true);
         vm.expectRevert(IHardenedPolicy.NotOwner.selector);
         policy.transferOwnership(ACCOUNT_C);
@@ -153,7 +149,6 @@ contract PolicyModesAndAdminTest is PolicyFixture {
         vm.expectRevert(IHardenedPolicy.InvalidEpochLength.selector);
         policy.setSenderQuota(ACCOUNT_A, A_QUOTA, 0);
         assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA);
-        assertEq(policy.remainingPoolQuota(), POOL_QUOTA);
     }
 
     function testRejectsInvalidPolicyConfiguration() external {

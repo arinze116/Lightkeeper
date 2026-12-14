@@ -11,7 +11,6 @@ export interface StormContext {
 export interface QuotaState {
   a: bigint;
   b: bigint;
-  pool: bigint;
 }
 
 export async function quotaState(ctx: StormContext): Promise<QuotaState> {
@@ -22,7 +21,7 @@ export function record(
   ctx: StormContext,
   partial: Omit<
     AttackRecord,
-    "quotaABefore" | "quotaAAfter" | "quotaBBefore" | "quotaBAfter" | "poolQuotaBefore" | "poolQuotaAfter" | "explorerLinks"
+    "quotaABefore" | "quotaAAfter" | "quotaBBefore" | "quotaBAfter" | "explorerLinks"
   > & { before: QuotaState; after: QuotaState },
 ): AttackRecord {
   const { before, after, ...rest } = partial;
@@ -32,8 +31,6 @@ export function record(
     quotaAAfter: after.a.toString(),
     quotaBBefore: before.b.toString(),
     quotaBAfter: after.b.toString(),
-    poolQuotaBefore: before.pool.toString(),
-    poolQuotaAfter: after.pool.toString(),
     // Local hashes have no Atlantic explorer page. Links stay empty on purpose.
     explorerLinks: [],
   };

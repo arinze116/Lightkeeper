@@ -15,11 +15,10 @@ address constant TARGET = address(0xBEEF);
 bytes4 constant SELECTOR = bytes4(keccak256("setValue(uint256)"));
 bytes32 constant POLICY_ID = keccak256("Lightkeeper invariants");
 // Nonce epoch length, far above any nonce the campaign reaches, so the
-// ledger has no resets. The pool ceiling is cumulative either way.
+// ledger has no resets.
 uint64 constant EPOCH_LENGTH = 100_000;
 uint256 constant A_QUOTA = 1_000_000;
 uint256 constant B_QUOTA = 200_000;
-uint256 constant POOL_QUOTA = A_QUOTA + B_QUOTA;
 uint256 constant MIN_CALL_GAS = 21_000;
 uint256 constant MAX_CALL_GAS = 100_000;
 
@@ -43,7 +42,6 @@ contract PolicyInvariantHandler is TestBase {
         policy.setCallCaps(0, MAX_CALL_GAS);
         policy.setSenderQuota(ACCOUNT_A, A_QUOTA, EPOCH_LENGTH);
         policy.setSenderQuota(ACCOUNT_B, B_QUOTA, EPOCH_LENGTH);
-        policy.setPoolCeiling(POOL_QUOTA);
     }
 
     function submitForA(uint24 gasSeed) external returns (bool approved) {
@@ -132,7 +130,6 @@ contract PolicyInvariants is TestBase {
     function invariant_quotaDebitsMatchApprovedReserves() external view {
         uint256 approvedDebitWei = handler.approvedDebitWei();
         assertEq(policy.remainingQuota(ACCOUNT_A) + approvedDebitWei, A_QUOTA);
-        assertEq(policy.remainingPoolQuota() + approvedDebitWei, POOL_QUOTA);
         assertEq(policy.remainingQuota(ACCOUNT_C), 0);
     }
 

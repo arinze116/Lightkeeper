@@ -31,7 +31,6 @@ contract HardenedPolicyTest is PolicyFixture {
         assertTrue(policy.usedNonces(VOUCHER_NONCE));
         assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA - GAS_LIMIT);
         assertEq(policy.remainingQuota(ACCOUNT_B), B_QUOTA);
-        assertEq(policy.remainingPoolQuota(), POOL_QUOTA - GAS_LIMIT);
     }
 
     function testDeniesPaused() external {
@@ -39,17 +38,56 @@ contract HardenedPolicyTest is PolicyFixture {
         _assertDenial(_context(_voucher()), DenialCodes.Reason.PAUSED);
     }
 
-    function testDeniesPoolCeiling() external {
-        policy.setPoolCeiling(GAS_LIMIT - 1);
-        _assertDenial(_context(_voucher()), DenialCodes.Reason.POOL_CEILING);
+    function testApprovalsForTwoSendersWriteNoSharedSlot() external {
+        // The parallel scheduler serialises transactions that write a
+        // common storage slot. Approvals for different senders must
+        // write disjoint slot sets: each approval touches only its own
+        // sender budget, its own last-approval record, and its voucher
+        // nonce. There is no shared pool counter.
+        VoucherLib.Voucher memory voucherA = _voucher();
+        vm.record();
+        assertTrue(_willPay(_context(voucherA)));
+        (, bytes32[] memory writesA) = vm.accesses(address(policy));
+        assertTrue(writesA.length > 0);
+
+        VoucherLib.Voucher memory voucherB = _voucher();
+        voucherB.sender = ACCOUNT_B;
+        voucherB.nonce++;
+        vm.record();
+        assertTrue(_willPay(_context(voucherB)));
+        (, bytes32[] memory writesB) = vm.accesses(address(policy));
+        assertTrue(writesB.length > 0);
+
+        for (uint256 i = 0; i < writesA.length; i++) {
+            for (uint256 j = 0; j < writesB.length; j++) {
+                assertTrue(writesA[i] != writesB[j]);
+            }
+        }
+        // Each sender debited exactly its own budget.
+        assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA - GAS_LIMIT);
+        assertEq(policy.remainingQuota(ACCOUNT_B), B_QUOTA - GAS_LIMIT);
     }
 
-    function testDeniesAfterPoolReachesCeiling() external {
-        policy.setPoolCeiling(GAS_LIMIT);
+    function testNoSharedCeilingDeniesSecondSender() external {
+        // Each sender has exactly one slot of its own quota. Both
+        // approvals succeed even though their combined debit is twice
+        // one slot, because no on-chain pool ceiling gates them. The
+        // next request from either sender denies on its own quota and
+        // returns false.
+        policy.setSenderQuota(ACCOUNT_A, GAS_LIMIT, EPOCH_LENGTH);
+        policy.setSenderQuota(ACCOUNT_B, GAS_LIMIT, EPOCH_LENGTH);
         VoucherLib.Voucher memory voucher = _voucher();
         assertTrue(_willPay(_context(voucher)));
+        voucher.sender = ACCOUNT_B;
         voucher.nonce++;
-        _assertDenial(_context(voucher), DenialCodes.Reason.POOL_CEILING);
+        assertTrue(_willPay(_context(voucher)));
+        assertEq(policy.remainingQuota(ACCOUNT_A), 0);
+        assertEq(policy.remainingQuota(ACCOUNT_B), 0);
+        voucher.nonce++;
+        _assertDenial(_context(voucher), DenialCodes.Reason.QUOTA_EXHAUSTED);
+        voucher.sender = ACCOUNT_A;
+        voucher.nonce++;
+        _assertDenial(_context(voucher), DenialCodes.Reason.QUOTA_EXHAUSTED);
     }
 
     function testDeniesMalformedVoucher() external {
@@ -114,7 +152,7 @@ contract HardenedPolicyTest is PolicyFixture {
         context.maxFeePerGas = 3;
         assertTrue(_willPay(context));
         assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA - GAS_LIMIT * 3);
-        assertEq(policy.remainingPoolQuota(), POOL_QUOTA - GAS_LIMIT * 3);
+        assertEq(policy.remainingQuota(ACCOUNT_B), B_QUOTA);
     }
 
     function testFeeCanExhaustQuotaThatFitsGasLimit() external {
@@ -127,7 +165,9 @@ contract HardenedPolicyTest is PolicyFixture {
     function testHugeFeeDeniesWithoutReverting() external {
         PaymentContext memory context = _context(_voucher());
         context.maxFeePerGas = type(uint256).max;
-        _assertDenial(context, DenialCodes.Reason.POOL_CEILING);
+        // The reserve saturates at the uint256 maximum, far above the
+        // sender quota, so this denies on quota without reverting.
+        _assertDenial(context, DenialCodes.Reason.QUOTA_EXHAUSTED);
     }
 
     function testZeroFeeDebitsZeroWei() external {
@@ -135,7 +175,6 @@ contract HardenedPolicyTest is PolicyFixture {
         context.maxFeePerGas = 0;
         assertTrue(_willPay(context));
         assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA);
-        assertEq(policy.remainingPoolQuota(), POOL_QUOTA);
         assertTrue(policy.usedNonces(VOUCHER_NONCE));
     }
 
@@ -241,11 +280,9 @@ contract HardenedPolicyTest is PolicyFixture {
         assertTrue(_willPay(context));
         // Sender nonce 100 starts epoch 1, so the sender quota reads
         // fresh for a prospective transaction there. The last recorded
-        // epoch still shows the spend, and the cumulative pool ceiling
-        // does not reset at all.
+        // epoch still shows the spend.
         assertEq(policy.remainingQuotaAt(ACCOUNT_A, EPOCH_LENGTH), A_QUOTA);
         assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA - GAS_LIMIT);
-        assertEq(policy.remainingPoolQuota(), POOL_QUOTA - GAS_LIMIT);
         _assertDenial(context, DenialCodes.Reason.REPLAY);
     }
 
@@ -286,18 +323,13 @@ contract HardenedPolicyTest is PolicyFixture {
     function testBudgetReconfigurationCarriesSpend() external {
         assertTrue(_willPay(_context(_voucher())));
         policy.setSenderQuota(ACCOUNT_A, GAS_LIMIT - 1, 10);
-        policy.setPoolCeiling(GAS_LIMIT - 1);
         assertEq(policy.remainingQuota(ACCOUNT_A), 0);
-        assertEq(policy.remainingPoolQuota(), 0);
 
         policy.setSenderQuota(ACCOUNT_A, A_QUOTA, 10);
-        policy.setPoolCeiling(POOL_QUOTA);
         assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA - GAS_LIMIT);
-        assertEq(policy.remainingPoolQuota(), POOL_QUOTA - GAS_LIMIT);
         // Carried spend applies to every prospective epoch until the next
         // approval anchors it. Approving at context nonce 100 anchors it
-        // in epoch 10, and epoch 11 then reads fresh. The pool spend is
-        // cumulative and never rolls over.
+        // in epoch 10, and epoch 11 then reads fresh.
         assertEq(policy.remainingQuotaAt(ACCOUNT_A, 100), A_QUOTA - GAS_LIMIT);
         VoucherLib.Voucher memory voucher = _voucher();
         voucher.nonce++;
@@ -306,14 +338,12 @@ contract HardenedPolicyTest is PolicyFixture {
         assertTrue(_willPay(context));
         assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA - GAS_LIMIT * 2);
         assertEq(policy.remainingQuotaAt(ACCOUNT_A, 110), A_QUOTA);
-        assertEq(policy.remainingPoolQuota(), POOL_QUOTA - GAS_LIMIT * 2);
     }
 
     function testAppendix18DenialPrecedence() external {
         assertTrue(_willPay(_context(_voucher())));
         policy.setCooldown(2);
         policy.setSenderQuota(ACCOUNT_A, GAS_LIMIT, EPOCH_LENGTH);
-        policy.setPoolCeiling(GAS_LIMIT);
         policy.setPaused(true);
 
         PaymentContext memory context = _context(_voucher());
@@ -322,8 +352,6 @@ contract HardenedPolicyTest is PolicyFixture {
         context.payerData = hex"01";
         _assertDenial(context, DenialCodes.Reason.PAUSED);
         policy.setPaused(false);
-        _assertDenial(context, DenialCodes.Reason.POOL_CEILING);
-        policy.setPoolCeiling(POOL_QUOTA);
         _assertDenial(context, DenialCodes.Reason.BAD_VOUCHER);
 
         VoucherLib.Voucher memory voucher = _voucher();

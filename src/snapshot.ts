@@ -14,7 +14,6 @@ export interface Snapshot {
   takenAt: string;
   chainId: number;
   policyAddress: Address;
-  poolRemainingQuota: string;
   policyPaused: boolean;
   accounts: AccountSnapshot[];
   note: string;
@@ -27,10 +26,11 @@ export async function takeSnapshot(
   activation: AccountSnapshot["activation"] = "unknown",
 ): Promise<Snapshot> {
   const chainId = await publicClient.getChainId();
-  const [poolRemainingQuota, paused] = await Promise.all([
-    publicClient.readContract({ address: policyAddress, abi: policyAbi, functionName: "remainingPoolQuota" }),
-    publicClient.readContract({ address: policyAddress, abi: policyAbi, functionName: "paused" }),
-  ]);
+  const paused = await publicClient.readContract({
+    address: policyAddress,
+    abi: policyAbi,
+    functionName: "paused",
+  });
   const rows: AccountSnapshot[] = [];
   for (const account of accounts) {
     const [balance, nonce] = await Promise.all([
@@ -58,7 +58,6 @@ export async function takeSnapshot(
     takenAt: new Date().toISOString(),
     chainId,
     policyAddress,
-    poolRemainingQuota: poolRemainingQuota.toString(),
     policyPaused: paused,
     accounts: rows,
     note:

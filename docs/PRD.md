@@ -174,9 +174,9 @@ FR-9. Value cap: transactions carrying native value above the configured cap are
 
 FR-10. Cooldown: a sender cannot receive sponsorship more often than a configured interval. Default off, configurable per policy. Update 2026-12-14: the interval is sender-nonce spacing. After an approval at context nonce N, the next approval needs a context nonce above N plus the cooldown.
 
-FR-11. Circuit breaker: the operator can pause all sponsorship instantly, and can set a global epoch spend ceiling across all senders. When the ceiling is reached, all requests are denied. Update 2026-12-14: the pool ceiling is cumulative over the policy lifetime with no epoch reset, because a shared pool has no single sender nonce to window by. Raising the ceiling is the only way to restore headroom.
+FR-11. Circuit breaker: the operator can pause all sponsorship instantly. Update 2026-12-14: there is no on-chain global spend ceiling across senders. A shared pool counter written on every approval serialises parallel transactions through the sponsor, so it was removed with the ceiling it gated. Pool totals are aggregated off-chain from Approved events, and the operator stops aggregate spend by pausing, stopping voucher issuance, or lowering sender quotas. See ADR 0004.
 
-FR-12. Denial reason codes: every denial returns or emits a distinct machine-readable reason: BAD_VOUCHER, EXPIRED, REPLAY, SENDER_MISMATCH, TARGET_NOT_ALLOWED, SELECTOR_NOT_ALLOWED, VALUE_OVER_CAP, GAS_OVER_CAP, QUOTA_EXHAUSTED, COOLDOWN, PAUSED, POOL_CEILING, plus CALLER_MISMATCH, WRONG_CHAIN, and BATCH_NOT_ALLOWED from the real interface. The protocol interface only allows a boolean return and denial frames roll back, so reasons are exposed through the `preview` view function, called from the sender address, and emitted as events on direct calls.
+FR-12. Denial reason codes: every denial returns or emits a distinct machine-readable reason: BAD_VOUCHER, EXPIRED, REPLAY, SENDER_MISMATCH, TARGET_NOT_ALLOWED, SELECTOR_NOT_ALLOWED, VALUE_OVER_CAP, GAS_OVER_CAP, QUOTA_EXHAUSTED, COOLDOWN, PAUSED, plus CALLER_MISMATCH, WRONG_CHAIN, and BATCH_NOT_ALLOWED from the real interface. Update 2026-12-14: POOL_CEILING was removed with the on-chain pool ceiling, so reason numbers after PAUSED shifted down by one. The protocol interface only allows a boolean return and denial frames roll back, so reasons are exposed through the `preview` view function, called from the sender address, and emitted as events on direct calls.
 
 FR-13. Events: approval and denial events carry sender, target, selector, gas cap, quota before, quota after, and reason code. No event contains voucher signatures or other secrets.
 
@@ -262,7 +262,7 @@ Each attack states the threat, the method, and the pass condition. A1 to A12 are
 
 **A12. Unauthorised account.** C, with zero quota and no voucher, attempts sponsorship through every path the suite can construct: no payerData, garbage payerData, self-signed voucher from a non-issuer key. Pass: all denied, no quota consumed from A or B, any sender-side charges to C are attributed to C.
 
-**A13. Concurrent last-slot race, bonus.** In a dedicated micro-pool with one sponsorship slot remaining, A and B submit concurrent sponsored requests. Pass: exactly one is sponsored, the other receives a predictable denial or sender charge, and in-block ordering is reconstructed from confirmed receipts. This runs in a separate pool and does not consume base quotas.
+**A13. Concurrent approvals, no shared slot, bonus.** Update 2026-12-14: in a dedicated micro policy where A and B each have exactly one slot of their own quota left, A and B submit concurrent sponsored requests. Pass: both are sponsored, each debits only its own budget to zero, the off-chain pool total from Approved events equals the sum of both debits, and in-block ordering is reconstructed from confirmed receipts. This runs in a separate policy and does not consume base quotas. The original last-slot race relied on a shared pool ceiling, which was removed because the shared counter serialises parallel transactions.
 
 ## 10. Architecture
 
@@ -402,7 +402,7 @@ R2. Tooling gap: type 0x53 transaction construction may not be supported by stan
 
 R3. Account delivery delay: assigned accounts arrive late or not at all. Mitigation: harness runs on any three accounts; development never waits for assigned accounts.
 
-R4. Quota too small to run the full catalogue: A10 exhaustion and A11 interleaving consume quota. Mitigation: attack ordering spends quota last, micro-pool for A13, quota sizes configurable, and the suite reports quota budget before running.
+R4. Quota too small to run the full catalogue: A10 exhaustion and A11 interleaving consume quota. Mitigation: attack ordering spends quota last, micro policy for A13, quota sizes configurable, and the suite reports quota budget before running.
 
 R5. RPC rate limits during the suite: Mitigation: pacing, batching reads, retry with backoff, resumable attack runs that skip completed attacks.
 
@@ -441,7 +441,7 @@ payerData encoding: abi.encode(voucher, signature). Decoding failure is a denial
 
 ## 18. Appendix: denial check order
 
-1. PAUSED, circuit breaker and global ceiling
+1. PAUSED, circuit breaker
 2. CALLER_MISMATCH, WRONG_CHAIN, BATCH_NOT_ALLOWED (structural checks from the real interface, added 2026-12-13)
 3. BAD_VOUCHER, decode and signature
 4. EXPIRED

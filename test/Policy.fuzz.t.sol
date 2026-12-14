@@ -8,7 +8,6 @@ import {PolicyFixture} from "./PolicyFixture.sol";
 
 contract PolicyFuzzTest is PolicyFixture {
     function testFuzzRandomContextsRequireValidVouchers(PaymentContext memory context) external {
-        policy.setPoolCeiling(type(uint256).max);
         // Keep the structural fields valid so the voucher check is the one
         // under test. Sender, fees, gas, nonce, and payerData stay random.
         context.chainId = 688689;
@@ -29,7 +28,6 @@ contract PolicyFuzzTest is PolicyFixture {
     }
 
     function testFuzzQuotaRemainsNonnegative(uint256 quota, uint64 firstGasLimit, uint64 secondGasLimit) external {
-        policy.setPoolCeiling(type(uint256).max);
         policy.setCallCaps(0, type(uint256).max);
         policy.setSenderQuota(ACCOUNT_A, quota, EPOCH_LENGTH);
         VoucherLib.Voucher memory voucher = _voucher();
@@ -60,14 +58,12 @@ contract PolicyFuzzTest is PolicyFixture {
     }
 
     function _checkReservation(PaymentContext memory context, uint256 quota) private returns (uint256 remaining) {
-        uint256 poolBefore = policy.remainingPoolQuota();
         uint256 debit = _debitWei(context);
-        bool fits = debit <= quota && debit <= poolBefore;
+        bool fits = debit <= quota;
         assertEq(_willPay(context), fits);
         uint256 reserved = fits ? debit : 0;
         remaining = quota - reserved;
         assertEq(policy.remainingQuota(ACCOUNT_A), remaining);
-        assertEq(policy.remainingPoolQuota(), poolBefore - reserved);
         assertEq(policy.usedNonces(context.nonce), fits);
     }
 }

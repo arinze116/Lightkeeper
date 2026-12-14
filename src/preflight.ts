@@ -222,8 +222,6 @@ export function fixForDenial(reason: DenialReason): string {
   switch (reason) {
     case "PAUSED":
       return "sponsorship is paused by the operator; retry after unpause";
-    case "POOL_CEILING":
-      return "the cumulative pool ceiling is reached; it does not reset, so ask the operator to raise it";
     case "BAD_VOUCHER":
       return "request a fresh, correctly signed voucher from the issuer";
     case "EXPIRED":
