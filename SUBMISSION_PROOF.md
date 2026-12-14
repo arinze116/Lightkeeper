@@ -18,11 +18,20 @@ Accounts: A 0xd774481f8a2AC1ab7FbF34580692C53a3535a9D6, B 0x7d84c0345FbD1Cf9691b
 
 ## Local evidence (labelled LOCAL)
 
-Storm Suite A1 to A13 all pass locally against the real interface shape: evidence/attack-matrix.md. Forge 57 of 57, TypeScript 17 of 17.
+Storm Suite A1 to A13 all pass locally against the real interface shape: evidence/attack-matrix.md. Forge 72 of 72, TypeScript 19 of 19.
+
+## Deployed Lightkeeper sponsor (Atlantic, chain 688689)
+
+- Sponsor: 0xAcCC37ECfAe8dDc5f3bce82953be8a18938c1A39
+- Deployment transaction: https://atlantic.pharosscan.xyz/tx/0xdd16dce12577a5d3df0551e359b25d229875ff0533b195d30d8f6720b96c1db2
+- setVaultMaxGasPrice cap: 10 gwei, verified by reading maxGasPriceOf back from SponsorRegistry 0x6971878d08a820dcd2ac83a879752788ade4f6c5
+- Cap transaction: https://atlantic.pharosscan.xyz/tx/0xff3515677623dde6c94d9dcaca0c4c18b912531b99fd06770f7132d1c4ce1d48
+- willPay selector 0x1e0cf379, deterministic: no block timestamp, number, or hash reads in contracts/, voucher expiry and cooldown are sender-nonce based. Full SponsorRegistry withdraw and claim exit wrappers: requestVaultExit and claimVaultExit, plus fundAndLock, lockedBalance, vaultStatus.
+- Owner and initial issuer: account A. Budgets start at zero, so the sponsor denies positive reserves until configured and funded.
 
 ## Honest status
 
-Track 1 funding requested 2026-12-13 at a 10 gwei cap. Lightkeeper policy deployment to Atlantic and Storm run against the own sponsor depend on the funding decision expected Thu 17 Dec 2026. No self-funding. The ChallengeSponsor evidence above is real Atlantic evidence and meets the on-chain boundary requirement per the Step 2 guide.
+Track 1 funding requested 2026-12-13 at a 10 gwei cap, organiser checklist completed 2026-12-14: repository public, sponsor deployed, cap set on-chain. Locking the registry balance and running Storm against the own sponsor depend on the funding decision expected Thu 17 Dec 2026. No self-funding. The ChallengeSponsor evidence above is real Atlantic evidence and meets the on-chain boundary requirement per the Step 2 guide.
 
 ## Reproduction
 

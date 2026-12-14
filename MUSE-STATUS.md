@@ -133,3 +133,11 @@ Verified results, from script output on node1:
 - npm run demo: PASS.
 
 Next step: Atlantic deployment under the approved sequence, then setVaultMaxGasPrice, fundAndLock when Track 1 funding lands, configure, and unpause. Submission still needs the repo public and the form completed.
+
+## 2026-12-14, repo public, sponsor deployed, cap set
+
+Christian approved: make public, deploy, set 10 gwei cap, reply. Secret scan of pushed tree and full history clean before visibility change: no .env, no organiser keys, no tokens. Repository made public via gh, logged-out fetch returned 200.
+
+Deployed HardenedPolicy to Atlantic 688689 from account A (B untouched, nonce still 2): sponsor 0xAcCC37ECfAe8dDc5f3bce82953be8a18938c1A39, deployment tx 0xdd16dce12577a5d3df0551e359b25d229875ff0533b195d30d8f6720b96c1db2, gas used 2493728 at 2 gwei, block 34595130. Constructor: registry 0x6971878d08a820dcd2ac83a879752788ade4f6c5, owner A, issuer A, policyId keccak256 of "Lightkeeper cohort_126 v1", Mode Stateful. Simulated setVaultMaxGasPrice first, then broadcast: cap tx 0xff3515677623dde6c94d9dcaca0c4c18b912531b99fd06770f7132d1c4ce1d48, gas used 60689, block 34595148. Cap read back on-chain: vaultStatus maxGasPriceWei 10000000000 and registry maxGasPriceOf 10000000000, locked 0, no pending exit. No self-funding. Budgets start at zero until configured.
+
+Next step: reply to Code Cao with public repo, sponsor address, cap tx. Then funding decision Thu 17 Dec: fundAndLock, configure allowlist and quotas, Storm against own sponsor, submission form before Sat 19 Dec 16:59 WAT.
