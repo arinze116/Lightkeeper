@@ -2,7 +2,7 @@
 
 Lightkeeper is a `willPay` policy for Pharos Atlantic sponsored transactions. It checks issuer-signed vouchers, restricts which calls it can sponsor, and limits the wei each sender can reserve. It implements the real Pharos interface from the organiser starter kit `ISponsor.sol`, Atlantic v0.19.0: `willPay(PaymentContext)` with selector `0x1e0cf379`, an eight-field context, and a `Call[]` array. Tagline: Guard the light. Sponsor safely.
 
-This policy has not been deployed to Atlantic yet. The deploy sequence is approved and documented below. Atlantic ChallengeSponsor evidence exists separately in `evidence/atlantic/`. Nothing in this repo claims Atlantic deployment of Lightkeeper yet.
+Deployed on Atlantic (chain 688689) at `0x1d4187b6562bf007821Fd91f0d0092CcB727C27f` with the 10 gwei vault gas-price cap set and read back on-chain. Locked balance is 0 until Track 1 funding lands. No self-funding. Full hashes are in [SUBMISSION_PROOF.md](SUBMISSION_PROOF.md). Atlantic ChallengeSponsor evidence exists separately in `evidence/atlantic/`.
 
 ## Build and test locally
 
@@ -43,7 +43,7 @@ Use `preview` to read the decision and reason for a prospective protocol call in
 ## Verified interface and limits
 
 - **VERIFIED from the organiser starter kit** The context fields, `Call` struct, Boolean return, and selector `0x1e0cf379` in the [PaymentContext adapter](contracts/interfaces/IPaymentContext.sol), plus the call semantics: node calls as recovered sender, writes persist only on true, approved writes survive a target revert, reserve is `gasLimit * maxFeePerGas` upfront, declined transactions land with status 0x0 at sender cost.
-- **PENDING** Atlantic deployment of this policy has not happened yet. The sequence is deploy with the registry address, pause, configure, `setVaultMaxGasPrice`, `fundAndLock` once Track 1 funding lands, check `vaultStatus`, unpause. Atlantic ChallengeSponsor evidence exists separately in `evidence/atlantic/`.
+- **DEPLOYED** Atlantic sponsor `0x1d4187b6562bf007821Fd91f0d0092CcB727C27f`, deployment transaction `0xf99ee16958b53032d0b688381b5d31380c6499298ef005534e96867ddb67c036`, `setVaultMaxGasPrice(10 gwei)` transaction `0x6b876b228caa62d297c811c4d7635ddc7e4ce4f0b9229f16d048794767bf6289`, cap read back as 10000000000 wei from both `vaultStatus` and the registry, locked balance 0. This deployment replaced `0xAcCC37ECfAe8dDc5f3bce82953be8a18938c1A39`, whose shared `_poolSpent` write serialised parallel transactions. Remaining sequence once Track 1 funding lands: configure allowlist and sender quotas, `fundAndLock`, check `vaultStatus`, issue vouchers. Atlantic ChallengeSponsor evidence exists separately in `evidence/atlantic/`.
 - Mode B still depends on the protocol consuming the sender transaction nonce for single-use execution. Repeated evaluations of a valid Mode B context can approve. Mode A is the recommended deployment because quota and nonce consumption are enforced on-chain.
 - The reference app mock accepts a positive integer and reverts on zero. That models the documented revert trigger for local tests.
 - The voucher carries `expiryNonce`, not a timestamp. The policy checks it against the context nonce and the configured window at evaluation. The issuer issues against the sender's current nonce and owns issuance timing. A zero `maxFeePerGas` debits zero wei, since the sponsor reserve is zero, and still consumes the voucher in Mode A.
@@ -53,7 +53,7 @@ See the [local policy design decision](docs/adr/0001-local-policy.md), the [real
 
 ## Phase 2 tooling
 
-The TypeScript tooling wraps the policy: a voucher issuer, a preflight guard, the Storm Suite attack harness, an attribution reconciler, snapshots, and a zero-balance agent demo. It runs locally against Anvil with a mock SponsorRegistry. The local deployment sets the vault gas-price cap and locks 0.1 ether in the mock, mirroring the Atlantic deploy order. Atlantic deployment of this policy has not happened yet.
+The TypeScript tooling wraps the policy: a voucher issuer, a preflight guard, the Storm Suite attack harness, an attribution reconciler, snapshots, and a zero-balance agent demo. It runs locally against Anvil with a mock SponsorRegistry. The local deployment sets the vault gas-price cap and locks 0.1 ether in the mock, mirroring the Atlantic deploy order.
 
 Install and check:
 

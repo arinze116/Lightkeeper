@@ -1,6 +1,6 @@
 # Lightkeeper system
 
-Lightkeeper is a Solidity policy for operators who sponsor transactions for agents and dApps on Pharos Atlantic. The operator configures an issuer, allowed calls, and wei budgets. It implements the real Pharos `willPay(PaymentContext)` interface from the organiser starter kit, selector `0x1e0cf379`. A view returns the decision and its reason. Atlantic deployment of this policy has not happened yet. The approved sequence is deploy with the SponsorRegistry address, pause, configure, set the vault gas-price cap, lock funds once Track 1 funding lands, then unpause.
+Lightkeeper is a Solidity policy for operators who sponsor transactions for agents and dApps on Pharos Atlantic. The operator configures an issuer, allowed calls, and wei budgets. It implements the real Pharos `willPay(PaymentContext)` interface from the organiser starter kit, selector `0x1e0cf379`. A view returns the decision and its reason. Deployed on Atlantic at 0x1d4187b6562bf007821Fd91f0d0092CcB727C27f with the 10 gwei vault gas-price cap set and locked balance 0. Remaining sequence: configure allowlist and sender quotas, lock funds once Track 1 funding lands, then issue vouchers.
 
 | Intake item | Phase 1 answer |
 | --- | --- |

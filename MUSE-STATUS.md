@@ -141,3 +141,26 @@ Christian approved: make public, deploy, set 10 gwei cap, reply. Secret scan of 
 Deployed HardenedPolicy to Atlantic 688689 from account A (B untouched, nonce still 2): sponsor 0xAcCC37ECfAe8dDc5f3bce82953be8a18938c1A39, deployment tx 0xdd16dce12577a5d3df0551e359b25d229875ff0533b195d30d8f6720b96c1db2, gas used 2493728 at 2 gwei, block 34595130. Constructor: registry 0x6971878d08a820dcd2ac83a879752788ade4f6c5, owner A, issuer A, policyId keccak256 of "Lightkeeper cohort_126 v1", Mode Stateful. Simulated setVaultMaxGasPrice first, then broadcast: cap tx 0xff3515677623dde6c94d9dcaca0c4c18b912531b99fd06770f7132d1c4ce1d48, gas used 60689, block 34595148. Cap read back on-chain: vaultStatus maxGasPriceWei 10000000000 and registry maxGasPriceOf 10000000000, locked 0, no pending exit. No self-funding. Budgets start at zero until configured.
 
 Next step: reply to Code Cao with public repo, sponsor address, cap tx. Then funding decision Thu 17 Dec: fundAndLock, configure allowlist and quotas, Storm against own sponsor, submission form before Sat 19 Dec 16:59 WAT.
+
+## 2026-12-14, shared pool slot removed, sponsor redeployed, cap set
+
+Christian approved: remove _poolSpent write, redeploy, set 10 gwei cap, reply to Code. This entry covers code, tests, push, redeploy, and cap. The email reply is sent separately by the coordinator.
+
+What changed:
+
+- Every _poolSpent read and write found in the deployed tree: storage declaration and _poolLimit at HardenedPolicy.sol lines 68 to 69, the write `_poolSpent += request.debitWei` in _willPay at line 302, the read in remainingPoolQuota at line 282, and the ceiling check `if (request.debitWei > remainingPoolQuota()) return POOL_CEILING` in _evaluate at line 333. setPoolCeiling, poolCeiling, remainingPoolQuota, the PoolCeilingUpdated event, and the POOL_CEILING denial reason were removed across the contract, interface, TypeScript ABI, local harness, snapshot, preflight denial mapping, Storm Suite, and tests. No check reads a value that never moves. Pool totals are aggregated off-chain from Approved events. Per-sender quota, cooldown, expiry, and voucher enforcement are unchanged, denial still returns false, and the willPay selector is still 0x1e0cf379. Denial reason numbers after PAUSED shifted down by one because POOL_CEILING sat at position 2. ADR 0004 records the decision and the honest trade-off: no on-chain aggregate ceiling, sender quotas are the practical bound, the operator pauses or stops issuance to stop aggregate spend.
+- Storm A13 redesigned honestly as concurrent approvals with no shared slot. Two senders with one slot of quota each submit concurrently, both approve, each debits only its own budget to zero, and the Approved event debit total equals the sum. No POOL_CEILING result is faked.
+- New Forge tests prove approvals for two senders write disjoint storage slot sets using the storage access cheatcodes, and that no shared ceiling denies the second sender.
+
+Verified results, from script output on node1:
+
+- forge fmt --check passed. forge build --deny warnings clean. forge test: 72 passed, 0 failed, 0 skipped, 7 suites.
+- npm run typecheck clean. npm run test:ts: 19 tests, 19 pass, 0 fail.
+- npm run storm: A1 to A13 PASS including the redesigned A13, Account B control approved. Evidence regenerated in evidence/ and labelled LOCAL. npm run demo: PASS.
+- Secret scan before push: exact tree 71 files and full history 159 blobs scanned for the organiser key values and generic secret patterns. Clean, no .env tracked.
+- Commit 2dcab4b97641915513bb66b15f5339ae3cb457ea pushed to origin main, remote SHA verified equal. Logged-out fetch of https://github.com/arinze116/Lightkeeper returned 200.
+- Redeployed HardenedPolicy to Atlantic 688689 from account A after a gas estimate of 2963571. New sponsor 0x1d4187b6562bf007821Fd91f0d0092CcB727C27f, deployment tx 0xf99ee16958b53032d0b688381b5d31380c6499298ef005534e96867ddb67c036, gas used 2429348 at effective 1000000001 wei, block 34642586. Same constructor parameters as the replaced sponsor: registry 0x6971878d08a820dcd2ac83a879752788ade4f6c5, owner A, issuer A, policyId keccak256 of "Lightkeeper cohort_126 v1", Mode Stateful. All read back on-chain and matching. Deployed runtime bytecode matches the pushed source build outside immutable slots, and the willPay selector 0x1e0cf379 is present in the deployed code. The pushed source contains no _poolSpent.
+- Simulated setVaultMaxGasPrice(10000000000) first, estimate 79129, then broadcast: cap tx 0x6b876b228caa62d297c811c4d7635ddc7e4ce4f0b9229f16d048794767bf6289, gas used 60644, block 34642632. Cap read back: vaultStatus maxGasPriceWei 10000000000 and registry maxGasPriceOf 10000000000, locked balance 0, no pending exit, sponsor balance 0. No self-funding.
+- Account B untouched: nonce still 2, balance unchanged at 19790000000000000 wei. Account A nonce 8 after deployment and cap.
+
+Next step: coordinator replies to Code Cao with the new sponsor address and hashes. Then funding decision Thu 17 Dec: fundAndLock, configure allowlist and quotas, Storm against own sponsor, submission form before Sat 19 Dec 16:59 WAT.
