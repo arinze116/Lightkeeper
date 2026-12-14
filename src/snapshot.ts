@@ -33,16 +33,18 @@ export async function takeSnapshot(
   ]);
   const rows: AccountSnapshot[] = [];
   for (const account of accounts) {
-    const [balance, nonce, quota] = await Promise.all([
+    const [balance, nonce] = await Promise.all([
       publicClient.getBalance({ address: account.address }),
       publicClient.getTransactionCount({ address: account.address }),
-      publicClient.readContract({
-        address: policyAddress,
-        abi: policyAbi,
-        functionName: "remainingQuota",
-        args: [account.address],
-      }),
     ]);
+    // Quota for the account's next transaction nonce, so an epoch that
+    // has already rolled over by nonce reads fresh.
+    const quota = await publicClient.readContract({
+      address: policyAddress,
+      abi: policyAbi,
+      functionName: "remainingQuotaAt",
+      args: [account.address, BigInt(nonce)],
+    });
     rows.push({
       label: account.label,
       address: account.address,

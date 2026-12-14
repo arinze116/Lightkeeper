@@ -72,7 +72,7 @@ async function main(): Promise<void> {
       for (const [fn, args] of [
         ["setSenderQuota", [micro.accountA.address, DEBIT_WEI, EPOCH_LENGTH]],
         ["setSenderQuota", [micro.accountB.address, DEBIT_WEI, EPOCH_LENGTH]],
-        ["setPoolCeiling", [DEBIT_WEI, EPOCH_LENGTH]],
+        ["setPoolCeiling", [DEBIT_WEI]],
       ] as const) {
         const hash = await micro.wallets.owner.writeContract({
           address: micro.policyAddress,

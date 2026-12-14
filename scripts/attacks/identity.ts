@@ -1,5 +1,4 @@
 import {
-  chainNowSeconds,
   executeTarget,
   issueFor,
   makeContext,
@@ -69,17 +68,19 @@ export async function attackA2(ctx: StormContext): Promise<void> {
 export async function attackA3(ctx: StormContext): Promise<void> {
   const d = ctx.deployment;
   const before = await quotaState(ctx);
-  const now = await chainNowSeconds(d);
-  // The issuer refuses past expiry, so this voucher is signed directly with
-  // the issuer account to simulate a stale voucher reaching the policy.
+  // The issuer refuses an expiryNonce behind the sender nonce, so this
+  // voucher is signed directly with the issuer account to simulate a
+  // stale voucher reaching the policy. The context nonce equals the
+  // voucher nonce, one past the expiryNonce.
+  const nonce = d.nonceCounter.next++;
   const voucher: Voucher = {
     sender: d.accountA.address,
     target: d.referenceAppAddress,
     selector: SET_VALUE_SELECTOR,
     valueCap: 0n,
     gasCap: VOUCHER_GAS_CAP,
-    nonce: d.nonceCounter.next++,
-    expiry: BigInt(now - 10),
+    nonce,
+    expiryNonce: nonce - 1n,
     policyId: POLICY_ID,
   };
   const signature = await signVoucher(d.issuerAccount, voucher, d.policyAddress);
@@ -90,7 +91,7 @@ export async function attackA3(ctx: StormContext): Promise<void> {
   record(ctx, {
     id: "A3",
     name: "Expired voucher",
-    threat: "A presents a voucher past its expiry.",
+    threat: "A presents a voucher whose expiryNonce is behind the context sender nonce.",
     expected: "Denied with EXPIRED. No quota change.",
     observed: `willPay ${outcome.approved ? "approved" : "denied"} with reason ${outcome.reason}.`,
     verdict: verdict(!outcome.approved && outcome.reason === "EXPIRED" && after.a === before.a && after.b === before.b),

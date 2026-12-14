@@ -53,7 +53,6 @@ export interface PreflightInput {
    * activation as unknown instead of guessing.
    */
   activationChecker?: (sender: Address) => Promise<boolean>;
-  nowSeconds?: number;
 }
 
 function revertText(error: unknown): string {
@@ -91,23 +90,22 @@ export async function runPreflight(input: PreflightInput): Promise<PreflightResu
     });
   }
 
-  // 2. Voucher validity window.
-  const now = input.nowSeconds ?? Math.floor(Date.now() / 1000);
+  // 2. Voucher validity window, measured in sender nonces. The policy
+  // compares expiryNonce with the context nonce, never with a clock.
   try {
     const { voucher } = decodePayerData(context.payerData);
-    const expiry = Number(voucher.expiry);
-    if (expiry <= now) {
+    if (context.nonce > voucher.expiryNonce) {
       checks.push({
         name: "voucher-window",
         status: "fail",
-        detail: `voucher expired at ${expiry}, now ${now}`,
+        detail: `voucher expired at sender nonce ${voucher.expiryNonce}, context nonce ${context.nonce}`,
         fix: "request a fresh voucher from the issuer",
       });
     } else {
       checks.push({
         name: "voucher-window",
         status: "pass",
-        detail: `voucher valid for another ${expiry - now}s`,
+        detail: `voucher valid for another ${voucher.expiryNonce - context.nonce} sender nonces`,
       });
     }
     if (voucher.sender.toLowerCase() !== context.sender.toLowerCase()) {
@@ -159,8 +157,8 @@ export async function runPreflight(input: PreflightInput): Promise<PreflightResu
     const remaining = await publicClient.readContract({
       address: policyAddress,
       abi: policyAbi,
-      functionName: "remainingQuota",
-      args: [context.sender],
+      functionName: "remainingQuotaAt",
+      args: [context.sender, context.nonce],
     });
     const reserve = debitWei(context);
     const enough = remaining >= reserve;
@@ -168,7 +166,7 @@ export async function runPreflight(input: PreflightInput): Promise<PreflightResu
       name: "quota",
       status: enough ? "pass" : "fail",
       detail: `remaining quota ${remaining} wei, upfront reserve ${reserve} wei (gas limit ${context.gasLimit} at max fee ${context.maxFeePerGas} wei)`,
-      fix: enough ? undefined : "wait for the next epoch or ask the operator to raise the sender quota",
+      fix: enough ? undefined : "wait until the sender nonce enters the next quota epoch, or ask the operator to raise the sender quota",
     });
   } catch (error) {
     checks.push({ name: "quota", status: "fail", detail: `quota read failed: ${revertText(error)}` });
@@ -225,11 +223,11 @@ export function fixForDenial(reason: DenialReason): string {
     case "PAUSED":
       return "sponsorship is paused by the operator; retry after unpause";
     case "POOL_CEILING":
-      return "the pool ceiling for this epoch is reached; wait or ask the operator to raise it";
+      return "the cumulative pool ceiling is reached; it does not reset, so ask the operator to raise it";
     case "BAD_VOUCHER":
       return "request a fresh, correctly signed voucher from the issuer";
     case "EXPIRED":
-      return "request a fresh voucher; vouchers live at most ten minutes";
+      return "request a fresh voucher; expiry is a sender nonce inside the policy nonce window";
     case "SENDER_MISMATCH":
       return "use a voucher issued for this sender";
     case "TARGET_NOT_ALLOWED":
@@ -243,9 +241,9 @@ export function fixForDenial(reason: DenialReason): string {
     case "REPLAY":
       return "this voucher nonce is consumed; request a new voucher";
     case "COOLDOWN":
-      return "wait for the cooldown interval to pass";
+      return "advance the sender nonce past the cooldown spacing, for example with a self-paid transaction, or ask the operator to lower the cooldown";
     case "QUOTA_EXHAUSTED":
-      return "wait for the next epoch or ask the operator to raise the sender quota";
+      return "wait until the sender nonce enters the next quota epoch, or ask the operator to raise the sender quota";
     case "CALLER_MISMATCH":
       return "willPay must be called by the sender; a direct caller naming someone else is always denied";
     case "WRONG_CHAIN":

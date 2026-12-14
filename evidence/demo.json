@@ -1,14 +1,14 @@
 {
   "label": "LOCAL",
-  "generatedAt": "2026-12-13T17:23:57.893Z",
+  "generatedAt": "2026-12-14T01:19:32.481Z",
   "note": "Local Anvil simulation. Agent held zero balance throughout and submitted willPay as sender at gas price zero. Execution payer simulated locally.",
-  "agent": "0x20C6305B0501579dC9Fb6E869FC69297cdd8C442",
-  "policyAddress": "0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0",
+  "agent": "0x2eB2f0237aF3148f46d69eE0F50A45B114532ECF",
+  "policyAddress": "0xcf7ed3acca5a467e9e704c703e8d87f634fb0fc9",
   "steps": [
     {
       "step": 1,
       "approved": true,
-      "willPayHash": "0xf647024b6afe247612b3413d825bca003ac1d9351cd3bcd4adf947ff1653c5ac",
+      "willPayHash": "0x94923ff47725619b4d7492fa6b5aa386e0cf1a84d5dd4f979c22c428da11e855",
       "executionHash": "0xcb063331571430ba305b6249ec13268e4264b431bdd5d2c78481765f8ff709a1",
       "executionStatus": "success"
     },
@@ -16,7 +16,7 @@
       "step": 2,
       "approved": false,
       "reason": "TARGET_NOT_ALLOWED",
-      "hash": "0x48d3360b90a3ba1ad0647b7dfa7062421ead06c41184c53119269765e6a0bde4"
+      "hash": "0xfa8c05ebc45abb4d02ca0985d02c71d4d01c54e57e17b803d8902652a1371a8b"
     },
     {
       "step": 3,

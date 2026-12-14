@@ -5,7 +5,6 @@ import { policyAbi } from "../src/abi.js";
 import { localChain } from "../src/chain.js";
 import {
   balanceOf,
-  chainNowSeconds,
   deployLocal,
   executeTarget,
   makeContext,
@@ -64,15 +63,15 @@ async function main(): Promise<void> {
     // Step 1: legitimate sponsored action under a valid voucher. The issuer
     // allowlist covers the reference app; the agent gets its own quota entry
     // in the issuer map through a direct issue call below.
-    const now = await chainNowSeconds(deployment);
+    const agentNonce = deployment.nonceCounter.next++;
     const voucher: Voucher = {
       sender: agent.address,
       target: deployment.referenceAppAddress,
       selector: SET_VALUE_SELECTOR,
       valueCap: 0n,
       gasCap: VOUCHER_GAS_CAP,
-      nonce: deployment.nonceCounter.next++,
-      expiry: BigInt(now + 300),
+      nonce: agentNonce,
+      expiryNonce: agentNonce + 50n,
       policyId: POLICY_ID,
     };
     const signature = await signVoucher(deployment.issuerAccount, voucher, deployment.policyAddress);
@@ -95,8 +94,8 @@ async function main(): Promise<void> {
     steps.push({ step: 1, approved: approval.approved, willPayHash: approval.hash, executionHash: execution.hash, executionStatus: execution.receipt.status });
 
     // Step 2: out-of-policy action, target swap, denied.
-    const now2 = await chainNowSeconds(deployment);
-    const badVoucher: Voucher = { ...voucher, nonce: deployment.nonceCounter.next++, expiry: BigInt(now2 + 300) };
+    const badNonce = deployment.nonceCounter.next++;
+    const badVoucher: Voucher = { ...voucher, nonce: badNonce, expiryNonce: badNonce + 50n };
     const badSignature = await signVoucher(deployment.issuerAccount, badVoucher, deployment.policyAddress);
     const badIssued = { voucher: badVoucher, signature: badSignature, payerData: encodePayerData(badVoucher, badSignature), digest: "0x" as const };
     const badContext = makeContext(deployment, badIssued, {
@@ -108,8 +107,8 @@ async function main(): Promise<void> {
     steps.push({ step: 2, approved: denied.approved, reason: denied.reason, hash: denied.hash });
 
     // Step 3: reverting action blocked by preflight before submission.
-    const now3 = await chainNowSeconds(deployment);
-    const revertVoucher: Voucher = { ...voucher, nonce: deployment.nonceCounter.next++, expiry: BigInt(now3 + 300) };
+    const revertNonce = deployment.nonceCounter.next++;
+    const revertVoucher: Voucher = { ...voucher, nonce: revertNonce, expiryNonce: revertNonce + 50n };
     const revertSignature = await signVoucher(deployment.issuerAccount, revertVoucher, deployment.policyAddress);
     const revertIssued = { voucher: revertVoucher, signature: revertSignature, payerData: encodePayerData(revertVoucher, revertSignature), digest: "0x" as const };
     const revertContext = makeContext(deployment, revertIssued);

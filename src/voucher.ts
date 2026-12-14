@@ -15,7 +15,7 @@ export interface Voucher {
   valueCap: bigint;
   gasCap: bigint;
   nonce: bigint;
-  expiry: bigint;
+  expiryNonce: bigint;
   policyId: Hex;
 }
 
@@ -27,7 +27,7 @@ export const voucherTypes = {
     { name: "valueCap", type: "uint256" },
     { name: "gasCap", type: "uint256" },
     { name: "nonce", type: "uint256" },
-    { name: "expiry", type: "uint64" },
+    { name: "expiryNonce", type: "uint64" },
     { name: "policyId", type: "bytes32" },
   ],
 } as const;
@@ -60,7 +60,7 @@ const voucherTuple = {
     { name: "valueCap", type: "uint256" },
     { name: "gasCap", type: "uint256" },
     { name: "nonce", type: "uint256" },
-    { name: "expiry", type: "uint64" },
+    { name: "expiryNonce", type: "uint64" },
     { name: "policyId", type: "bytes32" },
   ],
 } as const;
@@ -93,7 +93,8 @@ export interface IssuerConfig {
   allowlist: Map<string, Set<string>>;
   maxValueCap: bigint;
   maxGasCap: bigint;
-  maxLifetimeSeconds: number;
+  /** Maximum distance from the sender nonce to expiryNonce. Mirrors the policy maxVoucherNonceWindow, default 100. */
+  maxVoucherNonceWindow: bigint;
   /** per-sender issuance quota in gas units (sum of voucher gas caps). On-chain quota is wei, so size this with the fee in mind. */
   perSenderQuota: Map<string, bigint>;
 }
@@ -105,7 +106,7 @@ export interface IssueRequest {
   valueCap: bigint;
   gasCap: bigint;
   nonce: bigint;
-  expiry: bigint;
+  expiryNonce: bigint;
   policyId: Hex;
 }
 
@@ -118,8 +119,10 @@ export interface IssuedVoucher {
 
 /**
  * Voucher issuer with defence in depth checks (FR-17 to FR-19).
- * It refuses non-allowlisted calls, caps above policy limits, expiry beyond
- * the policy maximum, and issuance beyond the per-sender quota it mirrors.
+ * It refuses non-allowlisted calls, caps above policy limits, an
+ * expiryNonce behind the sender nonce or beyond the policy nonce window,
+ * and issuance beyond the per-sender quota it mirrors. Expiry is a sender
+ * nonce, not a timestamp, because willPay must stay deterministic.
  * On-chain checks remain the authority.
  */
 export class VoucherIssuer {
@@ -139,7 +142,13 @@ export class VoucherIssuer {
     return this.issuedBySender.get(sender.toLowerCase()) ?? 0n;
   }
 
-  async issue(request: IssueRequest, nowSeconds: number): Promise<IssuedVoucher> {
+  /**
+   * Issue a voucher. `senderNonce` is the sender transaction nonce the
+   * voucher is issued against, normally the sender's current on-chain
+   * nonce. The voucher stays usable while the sender nonce has not
+   * passed request.expiryNonce.
+   */
+  async issue(request: IssueRequest, senderNonce: bigint): Promise<IssuedVoucher> {
     const selectors = this.config.allowlist.get(request.target.toLowerCase());
     if (!selectors) throw new Error(`issuer refuses: target ${request.target} is not allowlisted`);
     if (!selectors.has(request.selector.toLowerCase())) {
@@ -152,11 +161,15 @@ export class VoucherIssuer {
       throw new Error(`issuer refuses: gasCap ${request.gasCap} exceeds policy limit ${this.config.maxGasCap}`);
     }
     if (request.gasCap === 0n) throw new Error("issuer refuses: gasCap is zero");
-    const expiry = Number(request.expiry);
-    if (expiry <= nowSeconds) throw new Error("issuer refuses: expiry is in the past");
-    if (expiry - nowSeconds > this.config.maxLifetimeSeconds) {
+    if (request.expiryNonce < senderNonce) {
       throw new Error(
-        `issuer refuses: expiry is ${expiry - nowSeconds}s out, beyond maximum ${this.config.maxLifetimeSeconds}s`,
+        `issuer refuses: expiryNonce ${request.expiryNonce} is behind sender nonce ${senderNonce}, already expired`,
+      );
+    }
+    const window = request.expiryNonce - senderNonce;
+    if (window > this.config.maxVoucherNonceWindow) {
+      throw new Error(
+        `issuer refuses: expiryNonce is ${window} nonces out, beyond maximum ${this.config.maxVoucherNonceWindow}`,
       );
     }
     const quota = this.config.perSenderQuota.get(request.sender.toLowerCase());

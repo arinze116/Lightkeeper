@@ -16,7 +16,7 @@ function makeIssuer(quota = 100000n): VoucherIssuer {
     allowlist: new Map([[target.toLowerCase(), new Set(["0x55241077"])]]),
     maxValueCap: 0n,
     maxGasCap: 80000n,
-    maxLifetimeSeconds: 600,
+    maxVoucherNonceWindow: 100n,
     perSenderQuota: new Map([[sender.toLowerCase(), quota]]),
   });
 }
@@ -28,7 +28,7 @@ const baseRequest = {
   valueCap: 0n,
   gasCap: 60000n,
   nonce: 1n,
-  expiry: 2000000000n,
+  expiryNonce: 150n,
   policyId: ("0x" + "11".repeat(32)) as `0x${string}`,
 };
 
@@ -41,7 +41,7 @@ test("willPay selector matches the organiser kit", () => {
 
 test("issuer signs and payerData round trips", async () => {
   const issuer = makeIssuer();
-  const issued = await issuer.issue(baseRequest, 2000000000 - 300);
+  const issued = await issuer.issue(baseRequest, 100n);
   const decoded = decodePayerData(issued.payerData);
   assert.equal(decoded.voucher.sender, sender);
   assert.equal(decoded.voucher.nonce, 1n);
@@ -53,24 +53,27 @@ test("issuer signs and payerData round trips", async () => {
 test("issuer refuses non-allowlisted target and selector", async () => {
   const issuer = makeIssuer();
   await assert.rejects(
-    issuer.issue({ ...baseRequest, target: "0x00000000000000000000000000000000000000cc" }, 2000000000 - 300),
+    issuer.issue({ ...baseRequest, target: "0x00000000000000000000000000000000000000cc" }, 100n),
     /not allowlisted/,
   );
-  await assert.rejects(issuer.issue({ ...baseRequest, selector: "0xdeadbeef" }, 2000000000 - 300), /not allowlisted/);
+  await assert.rejects(issuer.issue({ ...baseRequest, selector: "0xdeadbeef" }, 100n), /not allowlisted/);
 });
 
-test("issuer refuses caps above policy limits and long expiry", async () => {
+test("issuer refuses caps above policy limits and expiryNonce outside the window", async () => {
   const issuer = makeIssuer();
-  await assert.rejects(issuer.issue({ ...baseRequest, gasCap: 90000n }, 2000000000 - 300), /exceeds policy limit/);
-  await assert.rejects(issuer.issue({ ...baseRequest, valueCap: 1n }, 2000000000 - 300), /exceeds policy limit/);
-  await assert.rejects(issuer.issue(baseRequest, 2000000000 - 3600), /beyond maximum/);
-  await assert.rejects(issuer.issue({ ...baseRequest, expiry: 100n }, 2000000000 - 300), /in the past/);
+  await assert.rejects(issuer.issue({ ...baseRequest, gasCap: 90000n }, 100n), /exceeds policy limit/);
+  await assert.rejects(issuer.issue({ ...baseRequest, valueCap: 1n }, 100n), /exceeds policy limit/);
+  // Window 150 against a maximum of 100.
+  await assert.rejects(issuer.issue(baseRequest, 0n), /beyond maximum/);
+  // Window exactly at the maximum is allowed.
+  await issuer.issue({ ...baseRequest, expiryNonce: 200n }, 100n);
+  await assert.rejects(issuer.issue({ ...baseRequest, expiryNonce: 99n }, 100n), /already expired/);
 });
 
 test("issuer enforces per-sender issuance quota", async () => {
   const issuer = makeIssuer(100000n);
-  await issuer.issue(baseRequest, 2000000000 - 300);
-  await assert.rejects(issuer.issue({ ...baseRequest, nonce: 2n }, 2000000000 - 300), /issuance quota exceeded/);
+  await issuer.issue(baseRequest, 100n);
+  await assert.rejects(issuer.issue({ ...baseRequest, nonce: 2n }, 100n), /issuance quota exceeded/);
   assert.equal(issuer.issuedFor(sender), 60000n);
 });
 
@@ -99,6 +102,31 @@ test("TypeScript voucher digest matches the contract, preview approves", async (
       account: deployment.accountA.address,
     });
     assert.equal(tamperedApproved, false);
+  } finally {
+    anvil.stop();
+  }
+});
+
+test("local deployment sets the vault cap and locks funds in the mock registry", async () => {
+  const anvil = await startAnvil(8555);
+  try {
+    const deployment = await deployLocal(anvil.rpcUrl);
+    const [lockedWei, maxGasPriceWei, pendingExitWei, exitReadyBlock] =
+      await deployment.publicClient.readContract({
+        address: deployment.policyAddress,
+        abi: policyAbi,
+        functionName: "vaultStatus",
+      });
+    assert.equal(lockedWei, 100000000000000000n);
+    assert.equal(maxGasPriceWei, 10000000000n);
+    assert.equal(pendingExitWei, 0n);
+    assert.equal(exitReadyBlock, 0n);
+    const registry = await deployment.publicClient.readContract({
+      address: deployment.policyAddress,
+      abi: policyAbi,
+      functionName: "registry",
+    });
+    assert.equal(registry.toLowerCase(), deployment.registryAddress.toLowerCase());
   } finally {
     anvil.stop();
   }

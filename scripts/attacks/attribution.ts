@@ -1,7 +1,6 @@
 import type { Hex } from "viem";
 import { fetchTxEvidence } from "../../src/evidence.js";
 import {
-  chainNowSeconds,
   executeTarget,
   issueFor,
   makeContext,
@@ -79,18 +78,18 @@ export async function attackA12(ctx: StormContext): Promise<void> {
   const d = ctx.deployment;
   const before = await quotaState(ctx);
   const balanceBefore = await senderBalance(ctx, d.accountC.address);
-  const now = await chainNowSeconds(d);
   const hashes: string[] = [];
   const reasons: string[] = [];
 
+  const baseNonce = d.nonceCounter.next++;
   const baseVoucher: Voucher = {
     sender: d.accountC.address,
     target: d.referenceAppAddress,
     selector: SET_VALUE_SELECTOR,
     valueCap: 0n,
     gasCap: VOUCHER_GAS_CAP,
-    nonce: d.nonceCounter.next++,
-    expiry: BigInt(now + 300),
+    nonce: baseNonce,
+    expiryNonce: baseNonce + 50n,
     policyId: POLICY_ID,
   };
 

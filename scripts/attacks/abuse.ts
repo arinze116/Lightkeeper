@@ -125,7 +125,7 @@ export async function attackA10(ctx: StormContext): Promise<{ controlHash: strin
   record(ctx, {
     id: "A10",
     name: "Quota exhaustion isolation",
-    threat: "A consumes its full epoch quota, then tries once more. B must be unaffected.",
+    threat: "A consumes its full nonce-epoch quota, then tries once more. B must be unaffected.",
     expected: "A denied with QUOTA_EXHAUSTED once empty. B control transaction succeeds immediately after.",
     observed: `${approvals} approvals consumed A's remaining quota. Next request ${denied.approved ? "approved" : "denied"} with reason ${denied.reason}. B control ${control.approved ? "approved" : "denied"}, execution ${execution ? execution.receipt.status : "not run"}.`,
     verdict: verdict(

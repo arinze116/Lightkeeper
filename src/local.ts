@@ -18,7 +18,14 @@ import {
   type WalletClient,
 } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
-import { denialReason, policyAbi, referenceAppAbi, sponsorTargetAbi, type DenialReason } from "./abi.js";
+import {
+  denialReason,
+  mockRegistryAbi,
+  policyAbi,
+  referenceAppAbi,
+  sponsorTargetAbi,
+  type DenialReason,
+} from "./abi.js";
 import { localChain, makePublicClient } from "./chain.js";
 import type { PaymentContextInput } from "./preflight.js";
 import { VoucherIssuer, type IssuedVoucher } from "./voucher.js";
@@ -31,7 +38,12 @@ function anvilAccount(index: number): LocalAccount {
 }
 
 export const POLICY_ID = keccak256(toBytes("Lightkeeper local policy"));
-export const EPOCH_LENGTH = 86400n;
+// Sender quota epoch length, counted in sender transactions. Local
+// context nonces start at 1000, so one epoch covers the whole harness.
+export const EPOCH_LENGTH = 10000n;
+// Voucher validity window in sender nonces, mirroring the policy default.
+export const MAX_VOUCHER_NONCE_WINDOW = 100n;
+export const VOUCHER_NONCE_WINDOW = 50n;
 export const GAS_LIMIT = 50000n;
 export const VOUCHER_GAS_CAP = 60000n;
 export const POLICY_GAS_CAP = 80000n;
@@ -56,6 +68,7 @@ export interface LocalDeployment {
   accountB: LocalAccount;
   accountC: LocalAccount;
   policyAddress: Address;
+  registryAddress: Address;
   referenceAppAddress: Address;
   alternateTargetAddress: Address;
   issuer: VoucherIssuer;
@@ -139,14 +152,17 @@ export async function deployLocal(rpcUrl: string): Promise<LocalDeployment> {
 
   const referenceAppAddress = await deploy(wallets.owner, referenceAppAbi, await loadBytecode("MockReferenceApp"), []);
   const alternateTargetAddress = await deploy(wallets.owner, sponsorTargetAbi, await loadBytecode("MockSponsorTarget"), []);
+  // Local stand-in for the Atlantic SponsorRegistry, withdraw delay 2.
+  const registryAddress = await deploy(wallets.owner, mockRegistryAbi, await loadBytecode("MockSponsorRegistry"), [2n]);
   const policyAddress = await deploy(wallets.owner, policyAbi, await loadBytecode("HardenedPolicy"), [
+    registryAddress,
     owner.address,
     issuerAccount.address,
     POLICY_ID,
     0, // Mode.Stateful
   ]);
 
-  async function configure(functionName: string, args: unknown[]): Promise<void> {
+  async function configure(functionName: string, args: unknown[], value?: bigint): Promise<void> {
     const hash = await wallets.owner.writeContract({
       address: policyAddress,
       abi: policyAbi,
@@ -154,6 +170,7 @@ export async function deployLocal(rpcUrl: string): Promise<LocalDeployment> {
       args: args as never,
       account: owner,
       chain: localChain(rpcUrl),
+      ...(value !== undefined ? { value } : {}),
     });
     await publicClient.waitForTransactionReceipt({ hash });
   }
@@ -163,7 +180,11 @@ export async function deployLocal(rpcUrl: string): Promise<LocalDeployment> {
   await configure("setCallCaps", [0n, POLICY_GAS_CAP]);
   await configure("setSenderQuota", [accountA.address, A_QUOTA, EPOCH_LENGTH]);
   await configure("setSenderQuota", [accountB.address, B_QUOTA, EPOCH_LENGTH]);
-  await configure("setPoolCeiling", [POOL_QUOTA, EPOCH_LENGTH]);
+  await configure("setPoolCeiling", [POOL_QUOTA]);
+  // Organiser deploy order against the mock registry: gas-price cap
+  // first, then lock funds. Local contexts use a 1 gwei max fee.
+  await configure("setVaultMaxGasPrice", [10_000_000_000n]);
+  await configure("fundAndLock", [], parseEther("0.1"));
 
   // Fund the policy pool stand-in so the local payer story has a balance.
   const fundHash = await wallets.owner.sendTransaction({
@@ -178,7 +199,7 @@ export async function deployLocal(rpcUrl: string): Promise<LocalDeployment> {
     allowlist: new Map([[referenceAppAddress.toLowerCase(), new Set([SET_VALUE_SELECTOR.toLowerCase()])]]),
     maxValueCap: 0n,
     maxGasCap: POLICY_GAS_CAP,
-    maxLifetimeSeconds: 600,
+    maxVoucherNonceWindow: MAX_VOUCHER_NONCE_WINDOW,
     perSenderQuota: new Map([
       [accountA.address.toLowerCase(), 2000000n],
       [accountB.address.toLowerCase(), 2000000n],
@@ -196,17 +217,13 @@ export async function deployLocal(rpcUrl: string): Promise<LocalDeployment> {
     accountB,
     accountC,
     policyAddress,
+    registryAddress,
     referenceAppAddress,
     alternateTargetAddress,
     issuer,
     wallets,
     nonceCounter: { next: 1000n },
   };
-}
-
-export async function chainNowSeconds(deployment: LocalDeployment): Promise<number> {
-  const block = await deployment.publicClient.getBlock();
-  return Number(block.timestamp);
 }
 
 export async function issueFor(
@@ -217,12 +234,13 @@ export async function issueFor(
     selector: Hex;
     valueCap: bigint;
     gasCap: bigint;
-    expiry: bigint;
+    expiryNonce: bigint;
     nonce: bigint;
   }> = {},
 ): Promise<IssuedVoucher> {
-  const now = await chainNowSeconds(deployment);
   const nonce = overrides.nonce ?? deployment.nonceCounter.next++;
+  // The local context nonce equals the voucher nonce, so the voucher is
+  // issued against that sender nonce with a 50 nonce validity window.
   return deployment.issuer.issue(
     {
       sender,
@@ -231,10 +249,10 @@ export async function issueFor(
       valueCap: overrides.valueCap ?? 0n,
       gasCap: overrides.gasCap ?? VOUCHER_GAS_CAP,
       nonce,
-      expiry: overrides.expiry ?? BigInt(now + 300),
+      expiryNonce: overrides.expiryNonce ?? nonce + VOUCHER_NONCE_WINDOW,
       policyId: POLICY_ID,
     },
-    now,
+    nonce,
   );
 }
 
