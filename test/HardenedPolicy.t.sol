@@ -40,12 +40,12 @@ contract HardenedPolicyTest is PolicyFixture {
     }
 
     function testDeniesPoolCeiling() external {
-        policy.setPoolCeiling(GAS_LIMIT - 1, EPOCH_LENGTH);
+        policy.setPoolCeiling(GAS_LIMIT - 1);
         _assertDenial(_context(_voucher()), DenialCodes.Reason.POOL_CEILING);
     }
 
     function testDeniesAfterPoolReachesCeiling() external {
-        policy.setPoolCeiling(GAS_LIMIT, EPOCH_LENGTH);
+        policy.setPoolCeiling(GAS_LIMIT);
         VoucherLib.Voucher memory voucher = _voucher();
         assertTrue(_willPay(_context(voucher)));
         voucher.nonce++;
@@ -141,22 +141,23 @@ contract HardenedPolicyTest is PolicyFixture {
 
     function testDeniesExpired() external {
         VoucherLib.Voucher memory voucher = _voucher();
-        voucher.expiry = TEST_TIME - 1;
+        // Context nonce is VOUCHER_NONCE, one past this expiryNonce.
+        voucher.expiryNonce = uint64(VOUCHER_NONCE - 1);
         _assertDenial(_context(voucher), DenialCodes.Reason.EXPIRED);
     }
 
     function testDeniesExpiryBeyondConfiguredWindow() external {
         VoucherLib.Voucher memory voucher = _voucher();
-        assertEq(policy.maxVoucherLifetime(), 10 minutes);
-        voucher.expiry = TEST_TIME + 10 minutes + 1;
+        assertEq(policy.maxVoucherNonceWindow(), 100);
+        voucher.expiryNonce = uint64(VOUCHER_NONCE + 101);
         _assertDenial(_context(voucher), DenialCodes.Reason.EXPIRED);
-        policy.setMaxVoucherLifetime(15 minutes);
+        policy.setMaxVoucherNonceWindow(150);
         assertTrue(_willPay(_context(voucher)));
     }
 
-    function testAcceptsAtExpiry() external {
+    function testAcceptsAtExpiryNonce() external {
         VoucherLib.Voucher memory voucher = _voucher();
-        voucher.expiry = TEST_TIME;
+        voucher.expiryNonce = uint64(VOUCHER_NONCE);
         assertTrue(_willPay(_context(voucher)));
     }
 
@@ -236,25 +237,32 @@ contract HardenedPolicyTest is PolicyFixture {
     }
 
     function testDeniesConsumedNonceAfterEpochRollover() external {
-        vm.warp(2 * EPOCH_LENGTH - 1);
         PaymentContext memory context = _context(_voucher());
         assertTrue(_willPay(context));
-        vm.warp(2 * EPOCH_LENGTH);
-        assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA);
-        assertEq(policy.remainingPoolQuota(), POOL_QUOTA);
+        // Sender nonce 100 starts epoch 1, so the sender quota reads
+        // fresh for a prospective transaction there. The last recorded
+        // epoch still shows the spend, and the cumulative pool ceiling
+        // does not reset at all.
+        assertEq(policy.remainingQuotaAt(ACCOUNT_A, EPOCH_LENGTH), A_QUOTA);
+        assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA - GAS_LIMIT);
+        assertEq(policy.remainingPoolQuota(), POOL_QUOTA - GAS_LIMIT);
         _assertDenial(context, DenialCodes.Reason.REPLAY);
     }
 
-    function testDeniesCooldownAcrossEpochBoundary() external {
-        vm.warp(2 * EPOCH_LENGTH - 1);
-        policy.setCooldown(1 minutes);
+    function testCooldownIsNonceSpacing() external {
+        policy.setCooldown(2);
         VoucherLib.Voucher memory voucher = _voucher();
         assertTrue(_willPay(_context(voucher)));
+        // Approval was at context nonce 57. Cooldown 2 denies context
+        // nonces 58 and 59 and first allows 60, so two sender
+        // transactions pass in between.
         voucher.nonce++;
-        vm.warp(2 * EPOCH_LENGTH);
         PaymentContext memory context = _context(voucher);
+        context.nonce = uint64(VOUCHER_NONCE + 1);
         _assertDenial(context, DenialCodes.Reason.COOLDOWN);
-        vm.warp(2 * EPOCH_LENGTH - 1 + 1 minutes);
+        context.nonce = uint64(VOUCHER_NONCE + 2);
+        _assertDenial(context, DenialCodes.Reason.COOLDOWN);
+        context.nonce = uint64(VOUCHER_NONCE + 3);
         assertTrue(_willPay(context));
     }
 
@@ -277,25 +285,35 @@ contract HardenedPolicyTest is PolicyFixture {
 
     function testBudgetReconfigurationCarriesSpend() external {
         assertTrue(_willPay(_context(_voucher())));
-        policy.setSenderQuota(ACCOUNT_A, GAS_LIMIT - 1, 1 minutes);
-        policy.setPoolCeiling(GAS_LIMIT - 1, 2 minutes);
+        policy.setSenderQuota(ACCOUNT_A, GAS_LIMIT - 1, 10);
+        policy.setPoolCeiling(GAS_LIMIT - 1);
         assertEq(policy.remainingQuota(ACCOUNT_A), 0);
         assertEq(policy.remainingPoolQuota(), 0);
 
-        policy.setSenderQuota(ACCOUNT_A, A_QUOTA, 1 minutes);
-        policy.setPoolCeiling(POOL_QUOTA, 2 minutes);
+        policy.setSenderQuota(ACCOUNT_A, A_QUOTA, 10);
+        policy.setPoolCeiling(POOL_QUOTA);
         assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA - GAS_LIMIT);
         assertEq(policy.remainingPoolQuota(), POOL_QUOTA - GAS_LIMIT);
-        vm.warp(TEST_TIME + 1 minutes);
-        assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA);
-        assertEq(policy.remainingPoolQuota(), POOL_QUOTA);
+        // Carried spend applies to every prospective epoch until the next
+        // approval anchors it. Approving at context nonce 100 anchors it
+        // in epoch 10, and epoch 11 then reads fresh. The pool spend is
+        // cumulative and never rolls over.
+        assertEq(policy.remainingQuotaAt(ACCOUNT_A, 100), A_QUOTA - GAS_LIMIT);
+        VoucherLib.Voucher memory voucher = _voucher();
+        voucher.nonce++;
+        PaymentContext memory context = _context(voucher);
+        context.nonce = 100;
+        assertTrue(_willPay(context));
+        assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA - GAS_LIMIT * 2);
+        assertEq(policy.remainingQuotaAt(ACCOUNT_A, 110), A_QUOTA);
+        assertEq(policy.remainingPoolQuota(), POOL_QUOTA - GAS_LIMIT * 2);
     }
 
     function testAppendix18DenialPrecedence() external {
         assertTrue(_willPay(_context(_voucher())));
-        policy.setCooldown(1 minutes);
+        policy.setCooldown(2);
         policy.setSenderQuota(ACCOUNT_A, GAS_LIMIT, EPOCH_LENGTH);
-        policy.setPoolCeiling(GAS_LIMIT, EPOCH_LENGTH);
+        policy.setPoolCeiling(GAS_LIMIT);
         policy.setPaused(true);
 
         PaymentContext memory context = _context(_voucher());
@@ -305,17 +323,17 @@ contract HardenedPolicyTest is PolicyFixture {
         _assertDenial(context, DenialCodes.Reason.PAUSED);
         policy.setPaused(false);
         _assertDenial(context, DenialCodes.Reason.POOL_CEILING);
-        policy.setPoolCeiling(POOL_QUOTA, EPOCH_LENGTH);
+        policy.setPoolCeiling(POOL_QUOTA);
         _assertDenial(context, DenialCodes.Reason.BAD_VOUCHER);
 
         VoucherLib.Voucher memory voucher = _voucher();
-        voucher.expiry = TEST_TIME - 1;
+        voucher.expiryNonce = uint64(VOUCHER_NONCE - 1);
         voucher.sender = ACCOUNT_B;
         voucher.target = address(alternateTarget);
         voucher.selector = MockSponsorTarget.setAlternateValue.selector;
         context.payerData = _encode(voucher);
         _assertDenial(context, DenialCodes.Reason.EXPIRED);
-        voucher.expiry = TEST_TIME + 10 minutes;
+        voucher.expiryNonce = uint64(VOUCHER_NONCE + 50);
         context.payerData = _encode(voucher);
         _assertDenial(context, DenialCodes.Reason.SENDER_MISMATCH);
         voucher.sender = ACCOUNT_A;
@@ -335,7 +353,8 @@ contract HardenedPolicyTest is PolicyFixture {
         context.nonce = uint64(voucher.nonce);
         context.payerData = _encode(voucher);
         _assertDenial(context, DenialCodes.Reason.COOLDOWN);
-        vm.warp(TEST_TIME + 1 minutes);
+        // Past the cooldown spacing, the exhausted epoch quota is next.
+        context.nonce = uint64(VOUCHER_NONCE + 3);
         _assertDenial(context, DenialCodes.Reason.QUOTA_EXHAUSTED);
     }
 }

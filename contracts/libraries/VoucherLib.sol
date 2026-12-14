@@ -7,7 +7,7 @@ library VoucherLib {
     bytes32 private constant DOMAIN_TYPEHASH =
         keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)");
     bytes32 private constant VOUCHER_TYPEHASH = keccak256(
-        "Voucher(address sender,address target,bytes4 selector,uint256 valueCap,uint256 gasCap,uint256 nonce,uint64 expiry,bytes32 policyId)"
+        "Voucher(address sender,address target,bytes4 selector,uint256 valueCap,uint256 gasCap,uint256 nonce,uint64 expiryNonce,bytes32 policyId)"
     );
     uint256 private constant SECP256K1_HALF_ORDER = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0;
     uint256 private constant ENCODED_LENGTH = 13 * 32;
@@ -19,7 +19,10 @@ library VoucherLib {
         uint256 valueCap;
         uint256 gasCap;
         uint256 nonce;
-        uint64 expiry;
+        // Sender nonce at which the voucher stops being usable. The
+        // policy compares it with the context nonce, never with a clock,
+        // so the decision stays deterministic. See ADR 0003.
+        uint64 expiryNonce;
         bytes32 policyId;
     }
 
@@ -61,7 +64,7 @@ library VoucherLib {
         if (payerData.length != ENCODED_LENGTH) return false;
 
         // Eight voucher words, one offset word, one length word, and three signature words.
-        // Check the signature tail and the padding on both addresses, the selector, and the expiry before abi.decode.
+        // Check the signature tail and the padding on both addresses, the selector, and the expiryNonce before abi.decode.
         assembly ("memory-safe") {
             let head := payerData.offset
             canonical := and(eq(calldataload(add(head, 0x100)), 0x120), eq(calldataload(add(head, 0x120)), 65))

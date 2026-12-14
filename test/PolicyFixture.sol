@@ -7,6 +7,7 @@ import {Call, PaymentContext} from "../contracts/interfaces/IPaymentContext.sol"
 import {DenialCodes} from "../contracts/libraries/DenialCodes.sol";
 import {VoucherLib} from "../contracts/libraries/VoucherLib.sol";
 import {MockReferenceApp} from "../contracts/mocks/MockReferenceApp.sol";
+import {MockSponsorRegistry} from "../contracts/mocks/MockSponsorRegistry.sol";
 import {MockSponsorTarget} from "../contracts/mocks/MockSponsorTarget.sol";
 import {TestBase, Vm} from "./TestSupport.sol";
 
@@ -15,8 +16,11 @@ abstract contract PolicyFixture is TestBase {
     address internal constant ACCOUNT_B = address(0xB0B);
     address internal constant ACCOUNT_C = address(0xCA701);
     bytes32 internal constant POLICY_ID = keccak256("Lightkeeper policy test");
-    uint64 internal constant EPOCH_LENGTH = 1 days;
-    uint64 internal constant TEST_TIME = EPOCH_LENGTH + 5 minutes;
+    // Quota epochs count sender transactions, not seconds. The fixture
+    // voucher nonce sits in epoch 0 and deliberate rollover tests move
+    // the context nonce across the boundary at 100.
+    uint64 internal constant EPOCH_LENGTH = 100;
+    uint64 internal constant REGISTRY_WITHDRAW_DELAY = 2;
     // Quotas are wei. The fixture fee is 1 wei per gas so the numbers stay
     // readable; dedicated tests cover realistic fees and wei debit.
     uint256 internal constant MAX_FEE_PER_GAS = 1;
@@ -29,30 +33,34 @@ abstract contract PolicyFixture is TestBase {
     uint256 internal constant VOUCHER_NONCE = 57;
 
     HardenedPolicy internal policy;
+    MockSponsorRegistry internal registry;
     MockReferenceApp internal referenceApp;
     MockSponsorTarget internal alternateTarget;
     address internal issuer;
     uint256 private fixtureSigningKey;
 
+    // The fixture is the policy owner, so vault exit claims forward here.
+    receive() external payable {}
+
     function setUp() external {
         vm.chainId(688689);
-        vm.warp(TEST_TIME);
         Vm.Wallet memory wallet = vm.createWallet("Lightkeeper policy issuer");
         issuer = wallet.addr;
         fixtureSigningKey = wallet.privateKey;
+        registry = new MockSponsorRegistry(REGISTRY_WITHDRAW_DELAY);
         referenceApp = new MockReferenceApp();
         alternateTarget = new MockSponsorTarget();
         policy = _configuredPolicy(IHardenedPolicy.Mode.Stateful);
     }
 
     function _configuredPolicy(IHardenedPolicy.Mode mode) internal returns (HardenedPolicy configured) {
-        configured = new HardenedPolicy(address(this), issuer, POLICY_ID, mode);
+        configured = new HardenedPolicy(address(registry), address(this), issuer, POLICY_ID, mode);
         configured.setAllowedTarget(address(referenceApp), true);
         configured.setAllowedSelector(address(referenceApp), MockReferenceApp.setValue.selector, true);
         configured.setCallCaps(0, POLICY_GAS_CAP);
         configured.setSenderQuota(ACCOUNT_A, A_QUOTA, EPOCH_LENGTH);
         configured.setSenderQuota(ACCOUNT_B, B_QUOTA, EPOCH_LENGTH);
-        configured.setPoolCeiling(POOL_QUOTA, EPOCH_LENGTH);
+        configured.setPoolCeiling(POOL_QUOTA);
     }
 
     function _voucher() internal view returns (VoucherLib.Voucher memory) {
@@ -63,7 +71,9 @@ abstract contract PolicyFixture is TestBase {
             valueCap: 0,
             gasCap: VOUCHER_GAS_CAP,
             nonce: VOUCHER_NONCE,
-            expiry: uint64(block.timestamp + 10 minutes),
+            // Fifty sender nonces of validity, inside the default window
+            // of 100. The context nonce starts at VOUCHER_NONCE.
+            expiryNonce: uint64(VOUCHER_NONCE + 50),
             policyId: POLICY_ID
         });
     }
@@ -112,7 +122,7 @@ abstract contract PolicyFixture is TestBase {
     }
 
     function _assertDenial(PaymentContext memory context, DenialCodes.Reason reason) internal {
-        uint256 senderQuota = policy.remainingQuota(context.sender);
+        uint256 senderQuota = policy.remainingQuotaAt(context.sender, context.nonce);
         uint256 aQuota = policy.remainingQuota(ACCOUNT_A);
         uint256 bQuota = policy.remainingQuota(ACCOUNT_B);
         uint256 poolQuota = policy.remainingPoolQuota();
@@ -132,7 +142,7 @@ abstract contract PolicyFixture is TestBase {
             context.sender, eventTarget, eventSelector, _debitWei(context), senderQuota, senderQuota, reason
         );
         assertFalse(_willPay(context));
-        assertEq(policy.remainingQuota(context.sender), senderQuota);
+        assertEq(policy.remainingQuotaAt(context.sender, context.nonce), senderQuota);
         assertEq(policy.remainingQuota(ACCOUNT_A), aQuota);
         assertEq(policy.remainingQuota(ACCOUNT_B), bQuota);
         assertEq(policy.remainingPoolQuota(), poolQuota);

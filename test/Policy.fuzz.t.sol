@@ -8,7 +8,7 @@ import {PolicyFixture} from "./PolicyFixture.sol";
 
 contract PolicyFuzzTest is PolicyFixture {
     function testFuzzRandomContextsRequireValidVouchers(PaymentContext memory context) external {
-        policy.setPoolCeiling(type(uint256).max, EPOCH_LENGTH);
+        policy.setPoolCeiling(type(uint256).max);
         // Keep the structural fields valid so the voucher check is the one
         // under test. Sender, fees, gas, nonce, and payerData stay random.
         context.chainId = 688689;
@@ -29,7 +29,7 @@ contract PolicyFuzzTest is PolicyFixture {
     }
 
     function testFuzzQuotaRemainsNonnegative(uint256 quota, uint64 firstGasLimit, uint64 secondGasLimit) external {
-        policy.setPoolCeiling(type(uint256).max, EPOCH_LENGTH);
+        policy.setPoolCeiling(type(uint256).max);
         policy.setCallCaps(0, type(uint256).max);
         policy.setSenderQuota(ACCOUNT_A, quota, EPOCH_LENGTH);
         VoucherLib.Voucher memory voucher = _voucher();
@@ -47,6 +47,9 @@ contract PolicyFuzzTest is PolicyFixture {
     function testFuzzConsumedNoncesNeverApproveAgain(uint256 nonce) external {
         VoucherLib.Voucher memory voucher = _voucher();
         voucher.nonce = nonce;
+        // The context nonce is the truncated voucher nonce, so the
+        // expiryNonce sits exactly on it and never denies first.
+        voucher.expiryNonce = uint64(nonce);
         PaymentContext memory context = _context(voucher);
         assertTrue(_willPay(context));
         assertTrue(policy.usedNonces(nonce));

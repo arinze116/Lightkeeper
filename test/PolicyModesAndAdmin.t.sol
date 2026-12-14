@@ -59,7 +59,9 @@ contract PolicyModesAndAdminTest is PolicyFixture {
 
     function testStatelessDecisionsLeaveNoWritesOrLogs() external {
         HardenedPolicy stateless = _configuredPolicy(IHardenedPolicy.Mode.Stateless);
-        stateless.setCooldown(1 minutes);
+        // Cooldown records approvals, and stateless mode records
+        // nothing, so it cannot trigger there. The issuer owns it.
+        stateless.setCooldown(2);
         VoucherLib.Voucher memory voucher = _voucher();
         PaymentContext memory context = _context(voucher);
         context.payerData = _encode(voucher, stateless.domainSeparator());
@@ -131,13 +133,13 @@ contract PolicyModesAndAdminTest is PolicyFixture {
         vm.expectRevert(IHardenedPolicy.NotOwner.selector);
         policy.setCallCaps(0, 0);
         vm.expectRevert(IHardenedPolicy.NotOwner.selector);
-        policy.setMaxVoucherLifetime(0);
+        policy.setMaxVoucherNonceWindow(0);
         vm.expectRevert(IHardenedPolicy.NotOwner.selector);
-        policy.setCooldown(1 minutes);
+        policy.setCooldown(2);
         vm.expectRevert(IHardenedPolicy.NotOwner.selector);
         policy.setSenderQuota(ACCOUNT_A, 0, EPOCH_LENGTH);
         vm.expectRevert(IHardenedPolicy.NotOwner.selector);
-        policy.setPoolCeiling(0, EPOCH_LENGTH);
+        policy.setPoolCeiling(0);
         vm.expectRevert(IHardenedPolicy.NotOwner.selector);
         policy.setPaused(true);
         vm.expectRevert(IHardenedPolicy.NotOwner.selector);
@@ -147,20 +149,20 @@ contract PolicyModesAndAdminTest is PolicyFixture {
         vm.stopPrank();
     }
 
-    function testRejectsZeroEpochLengths() external {
+    function testRejectsZeroSenderEpochLength() external {
         vm.expectRevert(IHardenedPolicy.InvalidEpochLength.selector);
         policy.setSenderQuota(ACCOUNT_A, A_QUOTA, 0);
-        vm.expectRevert(IHardenedPolicy.InvalidEpochLength.selector);
-        policy.setPoolCeiling(POOL_QUOTA, 0);
         assertEq(policy.remainingQuota(ACCOUNT_A), A_QUOTA);
         assertEq(policy.remainingPoolQuota(), POOL_QUOTA);
     }
 
     function testRejectsInvalidPolicyConfiguration() external {
+        vm.expectRevert(IHardenedPolicy.InvalidRegistry.selector);
+        new HardenedPolicy(address(0), address(this), issuer, POLICY_ID, IHardenedPolicy.Mode.Stateful);
         vm.expectRevert(IHardenedPolicy.InvalidOwner.selector);
-        new HardenedPolicy(address(0), issuer, POLICY_ID, IHardenedPolicy.Mode.Stateful);
+        new HardenedPolicy(address(registry), address(0), issuer, POLICY_ID, IHardenedPolicy.Mode.Stateful);
         vm.expectRevert(IHardenedPolicy.InvalidIssuer.selector);
-        new HardenedPolicy(address(this), address(0), POLICY_ID, IHardenedPolicy.Mode.Stateful);
+        new HardenedPolicy(address(registry), address(this), address(0), POLICY_ID, IHardenedPolicy.Mode.Stateful);
         vm.expectRevert(IHardenedPolicy.InvalidIssuer.selector);
         policy.setIssuer(address(0));
         vm.expectRevert(IHardenedPolicy.InvalidOwner.selector);

@@ -4,6 +4,7 @@ pragma solidity 0.8.28;
 import {HardenedPolicy} from "../contracts/HardenedPolicy.sol";
 import {IHardenedPolicy} from "../contracts/interfaces/IHardenedPolicy.sol";
 import {Call, PaymentContext} from "../contracts/interfaces/IPaymentContext.sol";
+import {MockSponsorRegistry} from "../contracts/mocks/MockSponsorRegistry.sol";
 import {VoucherLib} from "../contracts/libraries/VoucherLib.sol";
 import {TestBase, Vm} from "./TestSupport.sol";
 
@@ -13,8 +14,9 @@ address constant ACCOUNT_C = address(0xCA701);
 address constant TARGET = address(0xBEEF);
 bytes4 constant SELECTOR = bytes4(keccak256("setValue(uint256)"));
 bytes32 constant POLICY_ID = keccak256("Lightkeeper invariants");
-uint64 constant EPOCH_LENGTH = 1 days;
-uint64 constant TEST_TIME = 1 hours;
+// Nonce epoch length, far above any nonce the campaign reaches, so the
+// ledger has no resets. The pool ceiling is cumulative either way.
+uint64 constant EPOCH_LENGTH = 100_000;
 uint256 constant A_QUOTA = 1_000_000;
 uint256 constant B_QUOTA = 200_000;
 uint256 constant POOL_QUOTA = A_QUOTA + B_QUOTA;
@@ -31,16 +33,17 @@ contract PolicyInvariantHandler is TestBase {
 
     constructor() {
         vm.chainId(688689);
-        vm.warp(TEST_TIME);
         Vm.Wallet memory issuer = vm.createWallet("Lightkeeper invariant test issuer");
         fixtureSigningKey = issuer.privateKey;
-        policy = new HardenedPolicy(address(this), issuer.addr, POLICY_ID, IHardenedPolicy.Mode.Stateful);
+        MockSponsorRegistry registry = new MockSponsorRegistry(2);
+        policy =
+            new HardenedPolicy(address(registry), address(this), issuer.addr, POLICY_ID, IHardenedPolicy.Mode.Stateful);
         policy.setAllowedTarget(TARGET, true);
         policy.setAllowedSelector(TARGET, SELECTOR, true);
         policy.setCallCaps(0, MAX_CALL_GAS);
         policy.setSenderQuota(ACCOUNT_A, A_QUOTA, EPOCH_LENGTH);
         policy.setSenderQuota(ACCOUNT_B, B_QUOTA, EPOCH_LENGTH);
-        policy.setPoolCeiling(POOL_QUOTA, EPOCH_LENGTH);
+        policy.setPoolCeiling(POOL_QUOTA);
     }
 
     function submitForA(uint24 gasSeed) external returns (bool approved) {
@@ -77,7 +80,7 @@ contract PolicyInvariantHandler is TestBase {
 
     function _signedContext(address sender, uint256 gasLimit) private returns (PaymentContext memory) {
         uint256 nonce = ++nextNonce;
-        // The fixture keeps time fixed within one epoch so the ledger has no resets.
+        // Nonces stay inside one epoch, so the ledger has no resets.
         VoucherLib.Voucher memory voucher = VoucherLib.Voucher({
             sender: sender,
             target: TARGET,
@@ -85,7 +88,7 @@ contract PolicyInvariantHandler is TestBase {
             valueCap: 0,
             gasCap: MAX_CALL_GAS,
             nonce: nonce,
-            expiry: TEST_TIME + 10 minutes,
+            expiryNonce: uint64(nonce + 50),
             policyId: POLICY_ID
         });
         bytes32 digest = VoucherLib.digest(voucher, policy.domainSeparator());

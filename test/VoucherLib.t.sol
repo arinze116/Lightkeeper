@@ -15,21 +15,21 @@ contract VoucherLibTest is PolicyFixture {
             valueCap: 17,
             gasCap: 110_090,
             nonce: 7,
-            expiry: 1_800_000_000,
+            expiryNonce: 57,
             policyId: bytes32(uint256(42))
         });
         // Independent ABI encoding and keccak256 with cast.
         bytes32 separator = VoucherLib.domainSeparator(address(0xC0DE));
         assertEq(separator, 0x5fad87d260bbaaf44fd8fadd244f6b41e6db5e66102deae05d884ed053b104b7);
         assertEq(
-            VoucherLib.digest(voucher, separator), 0xacbc6d184f4b71a10f5c6e8a7a85e9956d861f2bafe25e902a282d6b027b187d
+            VoucherLib.digest(voucher, separator), 0x787cff665f68911b1f5b36c4ac8c5d915d450288db9639a0fc1f2f0b1ba84025
         );
     }
 
     function testRejectsMalformedAbiWordsWithoutReverting() external {
         PaymentContext memory context = _context(_voucher());
         _assertDecision(policy, context, DenialCodes.Reason.NONE);
-        // Address padding, selector padding, expiry padding, signature offset, length, and tail padding.
+        // Address padding, selector padding, expiryNonce padding, signature offset, length, and tail padding.
         uint256[7] memory offsets = [uint256(0), 32, 68, 192, 256, 288, 385];
         for (uint256 i; i < offsets.length; ++i) {
             context.payerData[offsets[i]] = hex"01";
