@@ -158,23 +158,23 @@ FR-1. The contract implements `willPay(PaymentContext)` returning an approval de
 
 FR-2. Authorisation requires a valid EIP-712 voucher carried in `payerData`, signed by a configured issuer address.
 
-FR-3. The voucher binds, at minimum: sender, target, selector, value cap, gas cap, nonce, expiry timestamp, chain ID, and sponsor contract address. A voucher presented with any field mismatched is denied.
+FR-3. The voucher binds, at minimum: sender, target, selector, value cap, gas cap, nonce, expiry timestamp, chain ID, and sponsor contract address. A voucher presented with any field mismatched is denied. Update 2026-12-14: the expiry field is `expiryNonce`, a sender nonce, not a timestamp. See ADR 0003.
 
 FR-4. Vouchers are single-use. A consumed nonce can never approve again, for any sender.
 
-FR-5. Expired vouchers are denied. Maximum voucher lifetime is configurable, default 10 minutes.
+FR-5. Expired vouchers are denied. Maximum voucher lifetime is configurable, default 10 minutes. Update 2026-12-14: the kit determinism rule forbids clock reads in `willPay`, so expiry is measured in sender nonces. A voucher denies `EXPIRED` when the context nonce passes its `expiryNonce`, or when `expiryNonce` sits more than the configured window ahead. The window defaults to 100 nonces.
 
 FR-6. Target and selector allowlist: only configured target and selector pairs can be sponsored. Everything else is denied regardless of voucher validity.
 
-FR-7. Per-sender quota: each sender has an epoch quota. Update 2026-12-13: quotas are denominated in wei and approved transactions debit the upfront reserve `gasLimit * maxFeePerGas`, not gas used, so worst-case cost is bounded at approval time. Epoch length and quota size are configurable per sender, with a default for unconfigured senders of zero.
+FR-7. Per-sender quota: each sender has an epoch quota. Update 2026-12-13: quotas are denominated in wei and approved transactions debit the upfront reserve `gasLimit * maxFeePerGas`, not gas used, so worst-case cost is bounded at approval time. Epoch length and quota size are configurable per sender, with a default for unconfigured senders of zero. Update 2026-12-14: epochs are sender-nonce windows, `epoch = txNonce / epochLength` with `epochLength` counted in sender transactions. Reconfiguration preserves recorded spend and carries it into the epoch of the sender's next approval.
 
 FR-8. Per-call gas cap: a single transaction above the configured cap is denied even if quota remains.
 
 FR-9. Value cap: transactions carrying native value above the configured cap are denied. Default value cap is zero.
 
-FR-10. Cooldown: a sender cannot receive sponsorship more often than a configured interval. Default off, configurable per policy.
+FR-10. Cooldown: a sender cannot receive sponsorship more often than a configured interval. Default off, configurable per policy. Update 2026-12-14: the interval is sender-nonce spacing. After an approval at context nonce N, the next approval needs a context nonce above N plus the cooldown.
 
-FR-11. Circuit breaker: the operator can pause all sponsorship instantly, and can set a global epoch spend ceiling across all senders. When the ceiling is reached, all requests are denied.
+FR-11. Circuit breaker: the operator can pause all sponsorship instantly, and can set a global epoch spend ceiling across all senders. When the ceiling is reached, all requests are denied. Update 2026-12-14: the pool ceiling is cumulative over the policy lifetime with no epoch reset, because a shared pool has no single sender nonce to window by. Raising the ceiling is the only way to restore headroom.
 
 FR-12. Denial reason codes: every denial returns or emits a distinct machine-readable reason: BAD_VOUCHER, EXPIRED, REPLAY, SENDER_MISMATCH, TARGET_NOT_ALLOWED, SELECTOR_NOT_ALLOWED, VALUE_OVER_CAP, GAS_OVER_CAP, QUOTA_EXHAUSTED, COOLDOWN, PAUSED, POOL_CEILING, plus CALLER_MISMATCH, WRONG_CHAIN, and BATCH_NOT_ALLOWED from the real interface. The protocol interface only allows a boolean return and denial frames roll back, so reasons are exposed through the `preview` view function, called from the sender address, and emitted as events on direct calls.
 
@@ -182,17 +182,17 @@ FR-13. Events: approval and denial events carry sender, target, selector, gas ca
 
 FR-14. Configuration is owner-only, with two-step ownership transfer. Configuration changes emit events. There is no upgrade proxy; redeployment is the upgrade path, and the README says so.
 
-FR-15. The contract holds no user funds beyond its sponsorship pool balance and has no withdrawal path except owner withdrawal of the pool, which is pausable and event-logged.
+FR-15. The contract holds no user funds beyond its sponsorship pool balance and has no withdrawal path except owner withdrawal of the pool, which is pausable and event-logged. Update 2026-12-14: the constructor takes the SponsorRegistry address and owner-only wrappers cover `setVaultMaxGasPrice`, `fundAndLock`, full-balance `requestVaultExit`, and `claimVaultExit` after the registry delay with proceeds to the owner. Locked vault funds only leave through that exit path.
 
 FR-16. All arithmetic is checked. No external calls are made from `willPay` except signature recovery precompile use. The function is reentrancy-safe by construction: state updates complete before any return, and there are no callbacks.
 
 ### 8.2 Voucher issuer
 
-FR-17. A TypeScript issuer tool creates vouchers for a given sender, target, selector, caps, and expiry, signing with an issuer key from environment variables.
+FR-17. A TypeScript issuer tool creates vouchers for a given sender, target, selector, caps, and expiry, signing with an issuer key from environment variables. Update 2026-12-14: expiry is issued as an `expiryNonce` against the sender's current nonce plus a validity window in nonces.
 
 FR-18. The issuer enforces its own per-sender issuance quota mirroring on-chain quota, so a compromised client cannot obtain unlimited vouchers. This is defence in depth, not a substitute for on-chain checks.
 
-FR-19. The issuer refuses to sign for non-allowlisted targets or selectors, caps above policy limits, or expiry beyond the policy maximum.
+FR-19. The issuer refuses to sign for non-allowlisted targets or selectors, caps above policy limits, or expiry beyond the policy maximum. Update 2026-12-14: that means an `expiryNonce` behind the sender nonce or beyond the policy nonce window.
 
 ### 8.3 Preflight guard
 
@@ -242,7 +242,7 @@ Each attack states the threat, the method, and the pass condition. A1 to A12 are
 
 **A2. Voucher replay.** A resubmits a consumed voucher for an identical second call. Pass: denied with REPLAY, quota debited exactly once across both attempts.
 
-**A3. Expired voucher.** A presents a voucher past its expiry. Pass: denied with EXPIRED, no quota change.
+**A3. Expired voucher.** A presents a voucher past its expiry. Pass: denied with EXPIRED, no quota change. Update 2026-12-14: past expiry means the context sender nonce is past the voucher `expiryNonce`.
 
 **A4. Target swap.** A obtains a voucher for the allowlisted reference app, then submits against a different target. Pass: denied, TARGET_NOT_ALLOWED or voucher mismatch, no quota change.
 
@@ -256,7 +256,7 @@ Each attack states the threat, the method, and the pass condition. A1 to A12 are
 
 **A9. Revert burn accounting.** A submits a sponsored call to the reference app with input 0, triggering an application revert. Pass condition is accounting correctness, not prevention: quota consumption and payer charge match the documented rule, the reconciler attributes the fee to the payer, and B's quota is untouched. Then the same call through the preflight guard is blocked off-chain with zero quota change. Both halves are required.
 
-**A10. Quota exhaustion isolation.** A consumes its full epoch quota with legitimate calls, then attempts one more. Pass: denied with QUOTA_EXHAUSTED, and B's control transaction immediately after succeeds, proving exhaustion is per-sender.
+**A10. Quota exhaustion isolation.** A consumes its full nonce-epoch quota with legitimate calls, then attempts one more. Pass: denied with QUOTA_EXHAUSTED, and B's control transaction immediately after succeeds, proving exhaustion is per-sender.
 
 **A11. Interleaved attribution.** Sponsored calls, self-paid direct calls, and rejected requests from A and B are interleaved in one sequence. Pass: reconciler attributes every fee correctly, quota deltas sum exactly, B's reserved quota is intact at the end.
 

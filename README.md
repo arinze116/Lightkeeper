@@ -2,7 +2,7 @@
 
 Lightkeeper is a `willPay` policy for Pharos Atlantic sponsored transactions. It checks issuer-signed vouchers, restricts which calls it can sponsor, and limits the wei each sender and the pool can reserve. It implements the real Pharos interface from the organiser starter kit `ISponsor.sol`, Atlantic v0.19.0: `willPay(PaymentContext)` with selector `0x1e0cf379`, an eight-field context, and a `Call[]` array. Tagline: Guard the light. Sponsor safely.
 
-Deployment to Atlantic is pending the Track 1 funding decision on Thursday 17 December 2026. Atlantic ChallengeSponsor evidence exists separately and its hashes will be added by the coordinator. Nothing in this repo claims Atlantic deployment yet.
+This policy has not been deployed to Atlantic yet. The deploy sequence is approved and documented below. Atlantic ChallengeSponsor evidence exists separately in `evidence/atlantic/`. Nothing in this repo claims Atlantic deployment of Lightkeeper yet.
 
 ## Build and test locally
 
@@ -22,7 +22,9 @@ With the compiler cached, `forge build --offline` and `forge test --offline` als
 - Sponsorship covers exactly one call. Target, selector, and value are derived from `ctx.calls[0]`. Zero calls or a batch deny with `BATCH_NOT_ALLOWED`, so extra calls cannot ride on a voucher signed for one call. Call data shorter than four bytes denies with `SELECTOR_NOT_ALLOWED`.
 - The node calls `willPay` as the recovered sender, so the policy requires `msg.sender == ctx.sender` in both modes. A direct caller naming someone else denies with `CALLER_MISMATCH` before any state can move. It cannot burn a victim quota or consume a victim voucher. `ctx.chainId` must be 688689 or the denial is `WRONG_CHAIN`.
 - Inside an ABI-valid context, malformed voucher bytes and expired vouchers return a denial. `willPay` returns false on denial and never reverts on bad input, because a declined sponsored transaction is included with status 0x0 and the sender pays. Solidity validates the outer tuple before the policy runs. [PRD Appendix 18](docs/PRD.md#18-appendix-denial-check-order) fixes the order, with pause and the pool ceiling first, the new structural checks next, and sender quota last.
-- Quotas and the pool ceiling are denominated in wei. A stateful approval debits the upfront reserve, `gasLimit * maxFeePerGas`, from both budgets, matching the protocol reserve. A hostile fee saturates instead of overflowing into a revert. Epochs align to multiples of their configured lengths. Configuration changes carry current spend into the new epoch schedule.
+- Quotas and the pool ceiling are denominated in wei. A stateful approval debits the upfront reserve, `gasLimit * maxFeePerGas`, from both budgets, matching the protocol reserve. A hostile fee saturates instead of overflowing into a revert.
+- `willPay` is deterministic, as the organiser kit requires. It reads no block timestamp, block number, or blockhash, and makes no external calls. The only block value read is `block.chainid`. Everything the clock used to measure runs on sender nonces from the signed context. Voucher expiry is an `expiryNonce` inside a configurable nonce window, default 100. Cooldown is nonce spacing since the last approval, default off. Sender quota epochs are nonce windows, `epoch = txNonce / epochLength` with `epochLength` counted in sender transactions. The pool ceiling is cumulative over the policy lifetime and never resets by itself, because a shared pool has no single sender nonce to window by. Raising it is the only way to restore headroom. Sender quota reconfiguration preserves recorded spend and carries it into the epoch of the sender's next approval. See [ADR 0003](docs/adr/0003-deterministic-nonce-policy.md) for the full semantics, including what nonce-based limits do not promise: a voucher can stay valid across wall-clock time if the sender nonce does not move, and a funded sender can advance its own nonce at its own cost to leave a cooldown or enter a fresh epoch.
+- The constructor takes the SponsorRegistry address first. On Atlantic that is `0x6971878d08a820dcd2ac83a879752788ade4f6c5`. Owner-only vault wrappers cover the full registry path: `setVaultMaxGasPrice`, `fundAndLock`, `requestVaultExit` for the full locked balance, `claimVaultExit` after the registry delay with proceeds forwarded to the owner, plus `lockedBalance` and `vaultStatus` reads. `withdrawPool` still moves native balance held by the contract itself and cannot touch locked vault funds.
 - All issuers for a policy share its stateful nonce namespace, including after issuer rotation.
 - Writes persist only on a canonical true return. A false return rolls the `willPay` frame back, so denial events never persist on the protocol path. They exist for direct calls and local testing. Use `preview`, called from the sender address, to read a denial reason off-chain. Approved writes persist even if the target call later reverts, which is why the preflight guard matters.
 - The owner can pause sponsorship and pool withdrawals. Changing owners requires acceptance by the nominee. Upgrade by redeploying and issuing vouchers for the new policy address.
@@ -36,22 +38,22 @@ With the compiler cached, `forge build --offline` and `forge test --offline` als
 | Accounting | Approval debits both wei budgets and records cooldown | The issuer must enforce aggregate budgets and cooldown when issuing vouchers |
 | Decision | Boolean. Approval event persists, denial frame rolls back | Boolean, including under `staticcall`, with no writes or logs |
 
-Use `preview` to read the decision and reason for a prospective protocol call in either mode. Call it with `from` set to `ctx.sender` to simulate the protocol path. Mode is fixed per deployment. The default gas cap, value cap, and budgets are zero until configured. The maximum remaining voucher lifetime defaults to ten minutes.
+Use `preview` to read the decision and reason for a prospective protocol call in either mode. Call it with `from` set to `ctx.sender` to simulate the protocol path. Mode is fixed per deployment. The default gas cap, value cap, and budgets are zero until configured. The maximum voucher nonce window defaults to 100 sender nonces. `remainingQuotaAt(sender, txNonce)` reads quota for a prospective transaction. `remainingQuota(sender)` reads the last recorded epoch and does not roll forward on its own.
 
 ## Verified interface and limits
 
 - **VERIFIED from the organiser starter kit** The context fields, `Call` struct, Boolean return, and selector `0x1e0cf379` in the [PaymentContext adapter](contracts/interfaces/IPaymentContext.sol), plus the call semantics: node calls as recovered sender, writes persist only on true, approved writes survive a target revert, reserve is `gasLimit * maxFeePerGas` upfront, declined transactions land with status 0x0 at sender cost.
-- **PENDING** Atlantic deployment of this policy waits on the Track 1 funding decision on Thursday 17 December 2026. Atlantic ChallengeSponsor evidence exists separately; its hashes will be added by the coordinator, not invented here.
+- **PENDING** Atlantic deployment of this policy has not happened yet. The sequence is deploy with the registry address, pause, configure, `setVaultMaxGasPrice`, `fundAndLock` once Track 1 funding lands, check `vaultStatus`, unpause. Atlantic ChallengeSponsor evidence exists separately in `evidence/atlantic/`.
 - Mode B still depends on the protocol consuming the sender transaction nonce for single-use execution. Repeated evaluations of a valid Mode B context can approve. Mode A is the recommended deployment because quota and nonce consumption are enforced on-chain.
 - The reference app mock accepts a positive integer and reverts on zero. That models the documented revert trigger for local tests.
-- The voucher carries expiry as its sole timestamp. The policy checks the remaining expiry window at evaluation. The issuer is responsible for the original lifetime. A zero `maxFeePerGas` debits zero wei, since the sponsor reserve is zero, and still consumes the voucher in Mode A.
+- The voucher carries `expiryNonce`, not a timestamp. The policy checks it against the context nonce and the configured window at evaluation. The issuer issues against the sender's current nonce and owns issuance timing. A zero `maxFeePerGas` debits zero wei, since the sponsor reserve is zero, and still consumes the voucher in Mode A.
 - `effectivePriorityFeePerGas` is not used by the policy. The reserve cap is `maxFeePerGas`, so the priority fee cannot raise sponsor cost above the debit.
 
-See the [local policy design decision](docs/adr/0001-local-policy.md), the [real interface decision](docs/adr/0002-real-pharos-interface.md), and the [verification log](MUSE-STATUS.md). Lightkeeper is available under the [MIT licence](LICENSE).
+See the [local policy design decision](docs/adr/0001-local-policy.md), the [real interface decision](docs/adr/0002-real-pharos-interface.md), the [deterministic nonce policy decision](docs/adr/0003-deterministic-nonce-policy.md), and the [verification log](MUSE-STATUS.md). Lightkeeper is available under the [MIT licence](LICENSE).
 
 ## Phase 2 tooling
 
-The TypeScript tooling wraps the policy: a voucher issuer, a preflight guard, the Storm Suite attack harness, an attribution reconciler, snapshots, and a zero-balance agent demo. It runs locally against Anvil. Atlantic deployment is pending the Track 1 funding decision on Thursday 17 December 2026.
+The TypeScript tooling wraps the policy: a voucher issuer, a preflight guard, the Storm Suite attack harness, an attribution reconciler, snapshots, and a zero-balance agent demo. It runs locally against Anvil with a mock SponsorRegistry. The local deployment sets the vault gas-price cap and locks 0.1 ether in the mock, mirroring the Atlantic deploy order. Atlantic deployment of this policy has not happened yet.
 
 Install and check:
 
@@ -80,10 +82,12 @@ Other tools:
 
 ```sh
 # Issue a voucher. The issuer key comes only from the environment.
+# Expiry is a sender nonce: pass the sender's current transaction nonce
+# and how many sender nonces the voucher stays valid for.
 ISSUER_PRIVATE_KEY=0x... npm run issue-voucher -- \
   --policy 0x... --sender 0x... --target 0x... --selector 0x55241077 \
-  --value-cap 0 --gas-cap 60000 --nonce 1001 --expiry-minutes 5 \
-  --policy-id 0x... --sender-quota 400000 \
+  --value-cap 0 --gas-cap 60000 --nonce 1001 --sender-nonce 42 \
+  --validity-nonces 50 --policy-id 0x... --sender-quota 400000 \
   --max-value-cap 0 --max-gas-cap 80000
 
 # Preflight a sponsored call before submitting. Exit code 2 means blocked.
@@ -110,9 +114,9 @@ The local run proves the policy logic, voucher encoding, denial ordering, wei qu
 ### Tooling layout
 
 - `src/chain.ts` Atlantic configuration, RPC pacing inside the published limits, local chain mode.
-- `src/voucher.ts` EIP-712 voucher hashing, payerData encoding, and the issuer with allowlist, cap, expiry, and issuance quota checks.
+- `src/voucher.ts` EIP-712 voucher hashing, payerData encoding, and the issuer with allowlist, cap, expiryNonce window, and issuance quota checks.
 - `src/preflight.ts` simulation guard. It blocks predicted reverts before submission so quota is not burned. Bypassing it requires an explicit `bypassPreflight: true`.
 - `src/reconcile.ts` fee attribution from receipts, policy events, claimed payer, and balance deltas. Conflicting evidence is marked AMBIGUOUS, never guessed.
 - `src/report.ts` attack matrix and evidence package writers.
-- `src/local.ts` local Anvil deployment and sender-submitted willPay harness, shared by Storm and the demo.
+- `src/local.ts` local Anvil deployment with a mock SponsorRegistry and sender-submitted willPay harness, shared by Storm and the demo.
 - `scripts/attacks/` attacks A1 to A13, grouped by identity, binding, abuse, and attribution.

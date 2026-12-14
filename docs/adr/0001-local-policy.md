@@ -1,6 +1,6 @@
 # ADR 0001. Local policy stack and accounting
 
-Status: Accepted for Phase 1.
+Status: Accepted for Phase 1. Interface assumptions superseded by ADR 0002. Time-based epochs and expiry superseded by ADR 0003.
 
 The PRD selects Solidity and Foundry for the EVM contract and tests, and TypeScript with viem for the tooling scaffold. Phase 1 uses the locally installed Forge and pins Solidity 0.8.28. The Solidity code and tests have no package dependencies. The npm lockfile pins the TypeScript and viem scaffold. The Paris EVM target keeps the local build independent of later EVM opcode support while Pharos compatibility is unknown.
 

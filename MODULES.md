@@ -7,5 +7,5 @@
 | R-ORDER | `HardenedPolicy` | Apply Appendix 18 in order. A denial changes no accounting and a stateful protocol approval debits both budgets exactly once. |
 | R-BINDING | `HardenedPolicy` | Approval requires the signed sender, target and selector, policy and voucher caps, and a current voucher. |
 | R-REPLAY | `HardenedPolicy` | Only a caller equal to the context sender can consume a stateful nonce. Stateless evaluations make no writes and bind the voucher nonce to the transaction nonce. |
-| R-BUDGET | `HardenedPolicy` | The wei reserve, gasLimit times maxFeePerGas, must fit sender and pool budgets. Cooldown and pause take effect before any debit. |
-| R-ADMIN | `HardenedPolicy` | The owner alone configures policy and withdraws the pool. Ownership requires acceptance by the nominated address, and pause disables withdrawals. |
+| R-BUDGET | `HardenedPolicy` | The wei reserve, gasLimit times maxFeePerGas, must fit the sender nonce-epoch budget and the cumulative pool ceiling. Cooldown is nonce spacing. Pause and cooldown take effect before any debit. `willPay` reads no block timestamp, number, or hash and makes no external calls. |
+| R-ADMIN | `HardenedPolicy` | The owner alone configures policy, withdraws the contract balance, and runs the SponsorRegistry vault wrappers: gas-price cap, fund and lock, full exit request, and claim to the owner. Ownership requires acceptance by the nominated address, and pause disables pool withdrawals but not the vault exit. |

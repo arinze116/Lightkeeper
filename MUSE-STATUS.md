@@ -112,3 +112,24 @@ Next step: Track 1 funding decision Thursday 17 December 2026, then Atlantic dep
 ## 2026-12-13 18:26 WAT, Atlantic evidence and funding email
 
 Christian gave full approval to proceed with everything. Track 1 funding email sent to code@pharos.xyz from arinzetech7@gmail.com. Cohort_126 A/B/C keys installed in gitignored mode-600 .env in the starter kit on node1, local copies shredded, no key values printed or committed. Preflight OK: A quota 0.02, B 0.01, C 0 PROS, all activated. Dry-run previews clean, B untouched. Broadcast challenge:01: C spoof declined 0xfee56f7b, A tamper declined 0x8158343b, B control success 0xb31426f5, B quota 0.01 to 0.00946523. Broadcast challenge:02: A approved-then-reverts 0xf2730f1c, quota 0.02 to 0.0185, direct willPay 0xc594994a quota unchanged, B control reused. Proof pack generated, secret scan passed, copied to evidence/atlantic/. Adapter to real interface complete: forge 57 of 57, TS 17 of 17, Storm A1-A13 pass locally. Deployment pending funding decision Thu 17 Dec. Submission package ready; form completion needs live browser.
+
+## 2026-12-14, deterministic willPay and SponsorRegistry vault wrappers
+
+Christian approved the deploy sequence. Code, tests, commit, and push only in this task. No Atlantic deployment, broadcast, repo visibility change, or email.
+
+What changed:
+
+- willPay is deterministic per the organiser kit rule. No file under contracts/ reads block timestamp, number, or hash. Voucher expiry is expiryNonce inside a configurable nonce window, default 100. Cooldown is sender-nonce spacing, default off. Sender quota epochs are nonce windows. The pool ceiling is cumulative with setPoolCeiling(ceiling) and no reset. Sender quota reconfiguration preserves spend and carries it into the epoch of the next approval. remainingQuotaAt(sender, txNonce) added for prospective reads. Denial order and codes unchanged. ADR 0003 records the semantics and the honest limits.
+- Constructor is now HardenedPolicy(address registry, address initialOwner, address initialIssuer, bytes32 policyId, Mode policyMode). Zero registry reverts. New ISponsorRegistry interface matches the kit signatures. Owner-only wrappers: setVaultMaxGasPrice, fundAndLock, requestVaultExit for the full locked balance, claimVaultExit forwarding the contract balance to the owner, lockedBalance, vaultStatus. withdrawPool kept for contract balance. MockSponsorRegistry added for tests and the local harness, with a synthetic block counter for the withdraw delay.
+- TypeScript voucher, issuer, preflight, snapshot, Storm A3, demo, and issuer CLI moved to expiryNonce. Local deployment deploys the mock registry, sets the vault cap, and locks 0.1 ether in it.
+
+Verified results, from script output on node1:
+
+- forge fmt --check passed. forge build --deny warnings clean.
+- forge test: 72 passed, 0 failed, 0 skipped, 7 suites. New vault wrapper and deterministic boundary tests included.
+- Determinism grep over contracts/ for block timestamp, number, and hash reads: clean.
+- npm run typecheck clean. npm run test:ts: 19 tests, 19 pass, 0 fail.
+- npm run storm: A1 to A13 PASS, Account B control approved. Evidence regenerated in evidence/ and labelled LOCAL.
+- npm run demo: PASS.
+
+Next step: Atlantic deployment under the approved sequence, then setVaultMaxGasPrice, fundAndLock when Track 1 funding lands, configure, and unpause. Submission still needs the repo public and the form completed.
