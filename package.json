@@ -20,6 +20,7 @@
     "snapshot": "tsx scripts/snapshot.ts",
     "reconcile": "tsx scripts/reconcile.ts",
     "issue-voucher": "tsx scripts/issue-voucher.ts",
-    "preflight": "tsx scripts/preflight.ts"
+    "preflight": "tsx scripts/preflight.ts",
+    "storm:atlantic": "tsx scripts/storm-atlantic.ts"
   }
 }
